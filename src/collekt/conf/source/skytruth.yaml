@@ -7,6 +7,6 @@ sources:
   skytruth:
     kind: skytruth
     path: "skytruth"
-    filename_pattern: "skytruth_{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}.parquet"
+    filename_pattern: "skytruth_{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}_{selection_hash}.parquet"
     limit: 1000
     url: "https://cerulean.skytruth.org"

@@ -27,6 +27,7 @@ from collekt.sources.base import (
     null_progress,
     register_adapter,
     should_reuse_cache,
+    source_selection,
 )
 from collekt.sources.batching.events import EventSteps, run_event_batch
 
@@ -52,6 +53,7 @@ def _output_path(request: Request, source: SourceConfig, request_dir: Path) -> P
         region=request.region,
         start=request.start_datetime,
         end=request.end_datetime,
+        selection=source_selection(source),
     )
     return request_dir / source.path / format_pattern(source.filename_pattern, values)
 
@@ -307,5 +309,7 @@ register_adapter(
         fetch=fetch_skytruth,
         plan=plan_skytruth,
         known_raw_keys=frozenset({"limit", "api_url"}),
+        # `limit` caps how many slicks the API returns, so it changes the file's contents.
+        selection_keys=frozenset({"limit"}),
     )
 )

@@ -299,6 +299,14 @@ selected key must exist in the merged catalog, so a brick's presets can referenc
 both bundled and its own datasets. Adding a new *provider* (a new adapter `kind`)
 is a larger extension and is not configured this way.
 
+A dataset's `filename_pattern` names its output files with `str.format`
+placeholders: `{source}`, `{dataset_id}`, `{date}`, `{start}`, `{end}`,
+`{west}`/`{east}`/`{south}`/`{north}`, `{bbox_hash}` (the region) and
+`{selection_hash}` (the selected variables, depth, ...). The default is
+`{source}_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.nc`. Keep `{selection_hash}`
+in a custom pattern: without it, changing the selection reuses files built for
+the previous one (see [cache keys](batching.qmd#cache-failures-and-metadata)).
+
 ## Local data collections
 
 The `local` adapter serves a tabular archive that already exists on disk as a
@@ -490,7 +498,7 @@ sources:
   my_ais:
     kind: file_archive
     path: "ais/my_ais"
-    filename_pattern: "my_ais_{date:%Y%m%d}_{bbox_hash}.parquet"
+    filename_pattern: "my_ais_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.parquet"
     archive_root: "my_ais"           # under $COLLEKT_ARCHIVE_ROOT
     convert: spec_only
     periods:

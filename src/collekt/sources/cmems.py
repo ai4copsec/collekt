@@ -32,6 +32,7 @@ from collekt.sources.base import (
     null_progress,
     register_adapter,
     should_reuse_cache,
+    source_selection,
 )
 from collekt.sources.batching.common import daily_output_errors
 from collekt.sources.batching.gridded import GridSteps, run_grid_batch
@@ -111,6 +112,7 @@ def fetch_cmems(
             region=request.region,
             start=request.start_datetime,
             end=request.end_datetime,
+            selection=source_selection(source),
             day=day,
         )
         output_path = out_dir / format_pattern(source.filename_pattern, values)

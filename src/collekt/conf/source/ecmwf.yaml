@@ -12,7 +12,7 @@ sources:
     # {run} is the date of the run a day is read from: the day itself, or the
     # newest run when the day lies in its forecast. Keeping it in the name stops
     # a forecast file from being reused once the day's own run is published.
-    filename_pattern: "ecmwf_open_data_{date:%Y%m%d}_{run}_{time}z_{bbox_hash}.nc"
+    filename_pattern: "ecmwf_open_data_{date:%Y%m%d}_{run}_{time}z_{bbox_hash}_{selection_hash}.nc"
     dataset_id: "ecmwf-open-data-ifs"
     temporal_sampling: 3h
     # Read from ECMWF's Google Cloud mirror of Open Data, which keeps past runs
@@ -49,7 +49,7 @@ sources:
   ecmwf_ifs_latest_0p25:
     kind: ecmwf_open_data_latest
     path: "ecmwf/ifs_latest_0p25"
-    filename_pattern: "ecmwf_ifs_latest_0p25_{date:%Y%m%d}_{hours}_{run}_{bbox_hash}.nc"
+    filename_pattern: "ecmwf_ifs_latest_0p25_{date:%Y%m%d}_{hours}_{run}_{bbox_hash}_{selection_hash}.nc"
     dataset_id: "ecmwf-open-data-ifs"
     temporal_sampling: 3h
     # Google Cloud mirror, from IFS cycle 50r1 (2026-05-12; use ERA5 before).
@@ -72,7 +72,7 @@ sources:
   ecmwf_ifs_latest_0p1:
     kind: ecmwf_open_data_latest
     path: "ecmwf/ifs_latest_0p1"
-    filename_pattern: "ecmwf_ifs_latest_0p1_{date:%Y%m%d}_{hours}_{run}_{bbox_hash}.nc"
+    filename_pattern: "ecmwf_ifs_latest_0p1_{date:%Y%m%d}_{hours}_{run}_{bbox_hash}_{selection_hash}.nc"
     dataset_id: "ecmwf-open-data-ifs"
     temporal_sampling: 3h
     coverage:

@@ -5,8 +5,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from collekt.core.naming import PatternError, bbox_hash, format_pattern, pattern_values
+from collekt.core.config.schema import parse_config
+from collekt.core.naming import PatternError, bbox_hash, format_pattern, pattern_values, selection_hash
 from collekt.core.request import Region, Request
+from collekt.sources.base import source_selection
 
 
 def test_region_from_description_tuple():
@@ -61,7 +63,28 @@ def test_pattern_formatting_and_unknown_placeholder():
         region=region,
         start=datetime(2026, 6, 25, tzinfo=UTC),
         end=datetime(2026, 6, 25, 23, 59, 59, tzinfo=UTC),
+        selection={"variables": ["u10"]},
     )
     assert format_pattern("{source}_{start:%Y%m%d}_{bbox_hash}.nc", values).startswith("era5_20260625_")
+    assert values["selection_hash"] == selection_hash({"variables": ["u10"]})
     with pytest.raises(PatternError, match="unknown placeholder"):
         format_pattern("{unknown}.nc", values)
+
+
+def _source(**fields):
+    return parse_config({"sources": {"glorys": {"kind": "cmems", **fields}}}).sources["glorys"]
+
+
+def test_selection_ignores_variable_order_and_unset_values():
+    first = source_selection(_source(variables=["thetao", "so"], depth=[0, 10]))
+    second = source_selection(_source(variables=["so", "thetao"], depth=[0, 10]))
+    assert first == second == {"depth": [0, 10], "variables": ["so", "thetao"]}
+    assert source_selection(_source()) == {}
+
+
+def test_selection_hash_changes_with_variables_and_depth():
+    base = selection_hash(source_selection(_source(variables=["thetao"], depth=[0, 10])))
+    assert len(base) == 8
+    assert base == selection_hash(source_selection(_source(variables=["thetao"], depth=[0, 10])))
+    assert base != selection_hash(source_selection(_source(variables=["so"], depth=[0, 10])))
+    assert base != selection_hash(source_selection(_source(variables=["thetao"], depth=[0, 50])))

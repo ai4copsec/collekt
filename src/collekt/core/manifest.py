@@ -8,17 +8,23 @@ not enforced.
 
 from __future__ import annotations
 
+import getpass
 import json
+import socket
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from collekt.core.availability import static_coverage
 from collekt.core.config import Config, SourceConfig
+from collekt.core.naming import selection_hash
 from collekt.core.reporting import Summary
-from collekt.sources.base import SourceResult, SourceStatus
+from collekt.sources.base import SourceResult, SourceStatus, source_selection
+from collekt.version import __version__
 
 MANIFEST_SCHEMA_VERSION = "0.1"
+FILE_METADATA_SCHEMA_VERSION = "0.1"
 
 
 def inspect_path(path: Path, file_format: str) -> dict[str, Any]:
@@ -165,3 +171,59 @@ def write_manifest(
         summary=summary,
     )
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _user() -> str | None:
+    """Return the login name running collekt, or `None` when it cannot be determined."""
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError):
+        return None
+
+
+def build_file_metadata(*, request, config: Config, result: SourceResult) -> dict[str, Any]:
+    """Build the metadata recorded next to one downloaded file.
+
+    It records which selection and request the file was built for and who
+    downloaded it, where and when, so a file can be traced without the manifest.
+
+    Args:
+        request: The collection request.
+        config: Configuration the file was collected with.
+        result: The downloaded file's result; its `path` must be set.
+
+    Returns:
+        A JSON-serializable mapping.
+    """
+    source = config.sources.get(result.source)
+    selection = source_selection(source) if source is not None else {}
+    return {
+        "file_metadata_schema_version": FILE_METADATA_SCHEMA_VERSION,
+        "collekt_version": __version__,
+        "created": datetime.now(UTC).isoformat(),
+        "user": _user(),
+        "host": socket.gethostname(),
+        "kind": source.kind if source is not None else None,
+        "selection": selection,
+        "selection_hash": selection_hash(selection),
+        "request": request.as_dict(),
+        "file": _result_to_manifest(result, result.path.parent),
+    }
+
+
+def write_file_metadata(*, request, config: Config, results: tuple[SourceResult, ...]) -> None:
+    """Write ``<file>.json`` next to every file downloaded by this run.
+
+    Reused files keep the metadata of the run that downloaded them.
+
+    Args:
+        request: The collection request.
+        config: Configuration the files were collected with.
+        results: All results of the run.
+    """
+    for result in results:
+        if result.status != SourceStatus.DOWNLOADED or result.path is None:
+            continue
+        metadata = build_file_metadata(request=request, config=config, result=result)
+        path = result.path.with_name(result.path.name + ".json")
+        path.write_text(json.dumps(metadata, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")

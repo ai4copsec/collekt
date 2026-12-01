@@ -35,6 +35,33 @@ skipped, and it is the contract downstream consumers rely on.
 - `warnings` holds skipped sources; `failures` holds failed ones. Both are
   non-blocking unless the run is `--strict`.
 
+## Per-file metadata
+
+Next to every downloaded file, collekt writes `<file>.json` (e.g.
+`glorys_..._20230615_1a2b3c4d_5e6f7a8b.nc.json`), so a file can be traced
+without its collection's manifest:
+
+```json
+{
+  "file_metadata_schema_version": "0.1",
+  "collekt_version": "0.3.0",
+  "created": "2026-11-30T10:12:03.418211+00:00",
+  "user": "analyst",
+  "host": "workstation",
+  "kind": "cmems",
+  "selection": {"depth": [0.0, 10.0], "variables": ["uo", "vo"]},
+  "selection_hash": "5e6f7a8b",
+  "request": {"region": {...}, "start": "2023-06-15T00:00:00Z", ...},
+  "file": {"source": "cmems_glorys", "path": "glorys_..._5e6f7a8b.nc", "status": "downloaded", ...}
+}
+```
+
+`file` is the file's manifest entry, with its path relative to the JSON file. A
+reused file keeps the metadata of the run that downloaded it. The file records
+the login and host name of whoever downloaded the data, and travels with
+directory and zip exports. Set `output.file_metadata: false` (e.g. in a
+downstream `conf_dir`'s `default.yaml`) to stop writing it.
+
 ## Batch provenance
 
 With `batch_days` enabled, daily files can share a `details.batch` record.

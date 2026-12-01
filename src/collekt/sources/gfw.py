@@ -73,6 +73,7 @@ from collekt.sources.base import (
     null_progress,
     register_adapter,
     should_reuse_cache,
+    source_selection,
 )
 from collekt.sources.batching.events import EventSteps, run_event_batch
 
@@ -144,17 +145,13 @@ def _output_path(request: Request, source: SourceConfig, request_dir: Path) -> P
         region=request.region,
         start=request.start_datetime,
         end=request.end_datetime,
+        selection=source_selection(source),
     )
     # pattern_values' bbox_hash covers only the bounding box, but _geometry() below queries the
     # precise Region.geometry polygon when one is given - two different polygons sharing a bbox
     # would otherwise collide on the same bbox_hash-keyed output path, and should_reuse_cache
     # would silently serve one polygon's events for the other's request.
     values["geometry_hash"] = _geometry_hash(request.region)
-    # Same reasoning for `max_events`: it changes how many events land in the file, so a capped
-    # and an uncapped run of the same request must not share a cache path - otherwise lifting the
-    # cap would keep serving the truncated file. `limit` is deliberately *not* part of the key:
-    # it is only the page size, and paging to exhaustion makes the contents identical either way.
-    values["cap_suffix"] = _cap_suffix(source)
     return request_dir / source.path / format_pattern(source.filename_pattern, values)
 
 
@@ -163,12 +160,6 @@ def _geometry_hash(region: Region) -> str:
     if not region.geometry:
         return ""
     return "_" + hashlib.sha1(region.geometry.encode("utf-8")).hexdigest()[:8]
-
-
-def _cap_suffix(source: SourceConfig) -> str:
-    """Short, `_`-prefixed tag for a `max_events` cap, or `""` when the query is uncapped."""
-    cap = _max_events(source)
-    return "" if cap is None else f"_max{cap}"
 
 
 def _query_window(request: Request) -> tuple[str, str]:
@@ -658,5 +649,8 @@ register_adapter(
         plan=plan_gfw,
         diagnose=diagnose,
         known_raw_keys=frozenset({"datasets", "limit", "max_events"}),
+        # `max_events` changes how many events land in the file; `limit` is only the page size,
+        # and paging to exhaustion makes the contents identical either way.
+        selection_keys=frozenset({"datasets", "max_events"}),
     )
 )

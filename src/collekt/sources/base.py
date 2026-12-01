@@ -158,6 +158,10 @@ class SourceAdapter:
             reasons this source cannot be batched. `run_collection` calls it
             before any download so a rejected configuration never leaves a
             half-finished collection behind.
+        selection_keys: Source fields that change what an output file holds
+            (e.g. `variables`, `depth`). They are hashed into the
+            ``{selection_hash}`` filename placeholder, so a changed selection
+            never reuses a file built for another one.
     """
 
     kind: str
@@ -167,6 +171,7 @@ class SourceAdapter:
     known_raw_keys: frozenset[str] = frozenset()
     batch: BatchHandler | None = None
     batch_check: Callable[[SourceConfig], list[str]] | None = None
+    selection_keys: frozenset[str] = frozenset({"variables", "depth"})
 
 
 _ADAPTERS: dict[str, SourceAdapter] = {}
@@ -185,3 +190,31 @@ def get_adapter(kind: str) -> SourceAdapter | None:
 def registered_kinds() -> tuple[str, ...]:
     """Return the sorted names of all registered source kinds."""
     return tuple(sorted(_ADAPTERS))
+
+
+def source_selection(source: SourceConfig) -> dict[str, Any]:
+    """Return the selected values that change what a source's output files hold.
+
+    The keys are the adapter's `selection_keys`; unset or empty values are left
+    out, so adding a selection key later does not change existing hashes. Lists
+    of names (variables, datasets) are sorted, since their order does not change
+    the data.
+
+    Args:
+        source: Source-specific configuration.
+
+    Returns:
+        A JSON-serializable mapping of the selection, empty for an unknown kind.
+    """
+    adapter = get_adapter(source.kind)
+    if adapter is None:
+        return {}
+    selection: dict[str, Any] = {}
+    for key in sorted(adapter.selection_keys):
+        value = list(source.variables) if key == "variables" else source.raw.get(key)
+        if value is None or value == [] or value == ():
+            continue
+        if isinstance(value, (list, tuple)):
+            value = sorted(value) if all(isinstance(item, str) for item in value) else list(value)
+        selection[key] = value
+    return selection

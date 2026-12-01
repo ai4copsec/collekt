@@ -29,7 +29,7 @@ from collekt.core.config import SourceConfig
 from collekt.core.naming import format_pattern, pattern_values
 from collekt.core.request import Request
 from collekt.core.temporal import sampling_plan
-from collekt.sources.base import SourceResult, SourceStatus
+from collekt.sources.base import SourceResult, SourceStatus, source_selection
 
 DatasetForDay = Callable[[SourceConfig, date], str]
 DayDetails = Callable[[Request, SourceConfig, date, Any, Coverage | None], tuple[str, dict[str, Any], dict[str, Any]]]
@@ -44,6 +44,7 @@ def output_path(request: Request, source: SourceConfig, request_dir: Path, datas
             region=request.region,
             start=request.start_datetime,
             end=request.end_datetime,
+            selection=source_selection(source),
             day=day,
         )
         | extra

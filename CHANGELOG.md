@@ -5,6 +5,23 @@ under `[main]`; `just bump` copies them under the new version.
 
 ## [main]
 
+### Added
+
+- every downloaded file gets a `<file>.json` companion recording its selection,
+  request, collekt version, and who downloaded it, where and when. Set
+  `output.file_metadata: false` to turn it off.
+
+### Fixed
+
+- changing a dataset's selection (`variables`, CMEMS `depth`, GFW `datasets` /
+  `max_events`, SkyTruth `limit`) no longer reuses a file cached for the previous
+  selection (#27). Output names gain a `{selection_hash}` placeholder, part of the
+  default `filename_pattern` and of every bundled catalog pattern; GFW's
+  `{cap_suffix}` placeholder is replaced by it. **Output file names change**, so
+  existing caches are downloaded again once; locate files through `Result.files`
+  or the manifest rather than by name. `collekt doctor` warns about a custom
+  `filename_pattern` without `{selection_hash}`.
+
 ## [0.3.1] - 2026-12-01
 
 ### Added

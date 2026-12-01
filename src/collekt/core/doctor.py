@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import string
 from pathlib import Path
 
 from collekt.core.config import STRUCTURAL_SOURCE_KEYS, Config, SourceConfig, get_config
 from collekt.core.diagnostics import DoctorCheck, DoctorStatus, package_check
-from collekt.sources.base import get_adapter, registered_kinds
+from collekt.sources.base import get_adapter, registered_kinds, source_selection
 
 
 def _source_checks(config: Config) -> list[DoctorCheck]:
@@ -22,7 +23,28 @@ def _source_checks(config: Config) -> list[DoctorCheck]:
             detail = "no variables"
         checks.append(DoctorCheck(f"source {source.name}", DoctorStatus.OK, f"{source.kind}; {detail}"))
         checks.extend(_unknown_raw_key_checks(source))
+        checks.extend(_selection_hash_checks(source))
     return checks
+
+
+def _selection_hash_checks(source: SourceConfig) -> list[DoctorCheck]:
+    """Warn when a source's selection is not part of its output file names.
+
+    Without ``{selection_hash}``, changing the variables (or depth, ...) reuses
+    files cached for the previous selection.
+    """
+    selection = source_selection(source)
+    names = {field for _, field, _, _ in string.Formatter().parse(source.filename_pattern) if field}
+    if not selection or "selection_hash" in names:
+        return []
+    return [
+        DoctorCheck(
+            f"source {source.name} filename_pattern",
+            DoctorStatus.WARN,
+            f"no {{selection_hash}} placeholder: changing {', '.join(selection)} would reuse files "
+            "cached for the previous selection",
+        )
+    ]
 
 
 def _unknown_raw_key_checks(source: SourceConfig) -> list[DoctorCheck]:

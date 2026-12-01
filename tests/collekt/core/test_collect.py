@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 
 from collekt import Fetcher
 from collekt.core.config import get_config
+from collekt.core.naming import selection_hash
 from collekt.core.request import Region, Request
 from collekt.sources.base import (
     SourceAdapter,
@@ -212,3 +213,44 @@ def test_fetcher_exports_directory_and_zip(tmp_path):
         names = set(zip_file.namelist())
     assert "manifest.json" in names
     assert any(name.endswith(".dat") for name in names)
+    assert any(name.endswith(".dat.json") for name in names)
+
+
+def test_download_writes_file_metadata_next_to_each_file(tmp_path):
+    result = Fetcher(_request(), config=_config(tmp_path, variables=["v", "u"])).download()
+
+    metadata = json.loads(Path(f"{result.files[0]}.json").read_text(encoding="utf-8"))
+    assert metadata["file_metadata_schema_version"] == "0.1"
+    assert metadata["kind"] == FAKE_KIND
+    assert metadata["selection"] == {"variables": ["u", "v"]}
+    assert metadata["selection_hash"] == selection_hash({"variables": ["u", "v"]})
+    assert metadata["request"]["start"].startswith("2026-06-25")
+    assert metadata["file"]["path"] == result.files[0].name
+    assert metadata["file"]["status"] == "downloaded"
+    assert {"collekt_version", "created", "user", "host"} <= set(metadata)
+
+
+def test_reused_file_keeps_the_metadata_of_its_download(tmp_path):
+    first = Fetcher(_request(), config=_config(tmp_path)).download()
+    written = Path(f"{first.files[0]}.json").read_text(encoding="utf-8")
+
+    second = Fetcher(_request(), config=_config(tmp_path)).download()
+
+    assert second.summary.reused == 1
+    assert Path(f"{second.files[0]}.json").read_text(encoding="utf-8") == written
+
+
+def test_file_metadata_can_be_disabled(tmp_path):
+    source = {"kind": FAKE_KIND, "enabled": True, "path": "fake", "filename_pattern": "{source}.dat"}
+    config = get_config(
+        overrides={
+            "source_catalogs": [],
+            "output": {"root": str(tmp_path), "file_metadata": False},
+            "sources": {"s": source},
+        }
+    )
+
+    result = Fetcher(_request(), config=config).download()
+
+    assert result.summary.downloaded == 1
+    assert not Path(f"{result.files[0]}.json").exists()

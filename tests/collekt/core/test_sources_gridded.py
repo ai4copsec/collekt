@@ -149,6 +149,21 @@ def test_cmems_reuses_cached_file(tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
+def test_cmems_changed_depth_never_reuses_the_previous_file(tmp_path, monkeypatch):
+    # Issue #27, with the default filename pattern: a file cut at one depth must not serve another.
+    calls = []
+    _stub_copernicusmarine(monkeypatch, calls)
+    source = {key: value for key, value in GLORYS.items() if key != "filename_pattern"}
+    first = Fetcher(_request(), config=_cfg(tmp_path, cmems_glorys=source)).download()
+
+    deeper = source | {"depth": [1.0, 50.0]}
+    second = Fetcher(_request(), config=_cfg(tmp_path, cmems_glorys=deeper)).download()
+
+    assert second.summary.downloaded == 1
+    assert second.files[0] != first.files[0]
+    assert [call["maximum_depth"] for call in calls] == [1.1, 50.0]
+
+
 def test_cmems_dry_run_plans_without_downloading(tmp_path, monkeypatch):
     monkeypatch.setattr("collekt.core.availability._copernicusmarine_describe", lambda: None)
     result = Fetcher(_request(), config=_cfg(tmp_path, cmems_glorys=GLORYS)).plan()
