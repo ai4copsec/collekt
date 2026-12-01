@@ -12,7 +12,7 @@ import shutil
 from dataclasses import replace
 
 from collekt.core.batching import validate_batch_days
-from collekt.core.changes import read_manifest, with_revisions
+from collekt.core.changes import read_manifest, relative_path, with_revisions
 from collekt.core.config import Config, selection_error
 from collekt.core.manifest import with_inspection, write_file_metadata, write_manifest
 from collekt.core.naming import pattern_values, request_directory
@@ -183,8 +183,7 @@ def _restore_batch_provenance(results, request_dir, manifest):
     restored = []
     for result in results:
         if result.status == SourceStatus.REUSED and result.path is not None:
-            relative = result.path.relative_to(request_dir) if result.path.is_relative_to(request_dir) else result.path
-            old = previous.get((result.source, str(relative)), {})
+            old = previous.get((result.source, relative_path(result.path, request_dir)), {})
             provenance = {
                 key: value for key, value in (old.get("details") or {}).items() if key in {"batch", "batches"}
             }

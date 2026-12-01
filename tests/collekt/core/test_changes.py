@@ -1,9 +1,9 @@
 """Tests for detecting what a re-executed request added, updated, or removed."""
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from collekt.core import changes
-from collekt.core.changes import checksum, diff_outputs, output_key, with_revisions
+from collekt.core.changes import checksum, diff_outputs, output_key, relative_path, with_revisions
 from collekt.sources.base import SourceResult, SourceStatus
 
 
@@ -112,3 +112,9 @@ def test_downloaded_output_is_hashed_unless_the_adapter_gives_a_revision(tmp_pat
 
     assert hashed.revision == checksum(path)
     assert given.revision == "2026-11-30"
+
+
+def test_relative_paths_use_forward_slashes_on_every_platform():
+    root = PureWindowsPath("C:/collections/request")
+
+    assert relative_path(root / "dataspace" / "B.SAFE.zip", root) == "dataspace/B.SAFE.zip"

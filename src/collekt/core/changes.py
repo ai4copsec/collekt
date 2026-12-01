@@ -33,10 +33,13 @@ def read_manifest(path: Path) -> dict[str, Any] | None:
 
 
 def relative_path(path: Path | None, request_dir: Path) -> str | None:
-    """Return `path` relative to `request_dir` when inside it, else as given."""
+    """Return `path` relative to `request_dir` when inside it, else as given.
+
+    Paths use `/` on every platform, so manifests written on one OS match on another.
+    """
     if path is None:
         return None
-    return str(path.relative_to(request_dir)) if path.is_relative_to(request_dir) else str(path)
+    return (path.relative_to(request_dir) if path.is_relative_to(request_dir) else path).as_posix()
 
 
 def output_key(result: SourceResult, request_dir: Path) -> str | None:
@@ -53,7 +56,7 @@ def checksum(path: Path) -> str:
     digest = hashlib.sha256()
     if path.is_dir():
         for item in sorted(p for p in path.rglob("*") if p.is_file()):
-            digest.update(f"{item.relative_to(path)}\0{item.stat().st_size}\n".encode())
+            digest.update(f"{item.relative_to(path).as_posix()}\0{item.stat().st_size}\n".encode())
     else:
         with path.open("rb") as handle:
             while chunk := handle.read(_CHUNK):
