@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -76,8 +76,16 @@ class Region:
         return data
 
 
+NOW = "now"
+
+
 def parse_datetime(value: str | date | datetime | None, *, end_of_day: bool = False) -> datetime:
-    """Parse a date-like value as a timezone-aware UTC datetime."""
+    """Parse a date-like value as a timezone-aware UTC datetime.
+
+    The string `"now"` (any case) is the current UTC time.
+    """
+    if isinstance(value, str) and value.strip().lower() == NOW:
+        return datetime.now(UTC)
     if value is None:
         today = datetime.now(UTC).date()
         return datetime.combine(today, time.max if end_of_day else time.min, tzinfo=UTC)
@@ -159,8 +167,10 @@ class Request:
 
     Args:
         region: Geographic region of interest.
-        start: Start date or datetime. If omitted, the current UTC day is used.
-        end: End date or datetime. If omitted, the start day is used.
+        start: Start date or datetime, or `"now"`. If omitted, the current UTC
+            day is used.
+        end: End date or datetime, or `"now"` for the current UTC time at each
+            run (see `resolved`). If omitted, the end of the start day is used.
         metadata: Optional caller metadata copied to the manifest.
     """
 
@@ -178,6 +188,18 @@ class Request:
     def end_datetime(self) -> datetime:
         """End time normalized to UTC."""
         return parse_datetime(self.end if self.end is not None else self.start, end_of_day=True)
+
+    def resolved(self) -> Request:
+        """Return a copy whose `"now"` bounds are fixed to the current UTC time.
+
+        A collection run resolves its request once, so every step of the run
+        sees the same "now".
+        """
+        return replace(
+            self,
+            start=_resolve_now(self.start),
+            end=_resolve_now(self.end),
+        )
 
     def iter_days(self) -> list[date]:
         """Return UTC calendar days touched by this request."""
@@ -198,3 +220,10 @@ class Request:
             "end": self.end_datetime.isoformat().replace("+00:00", "Z"),
             "metadata": dict(self.metadata),
         }
+
+
+def _resolve_now(value: str | date | datetime | None) -> str | date | datetime | None:
+    """Return the current UTC time for `"now"`, else `value` unchanged."""
+    if isinstance(value, str) and value.strip().lower() == NOW:
+        return parse_datetime(value)
+    return value

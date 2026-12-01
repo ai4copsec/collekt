@@ -1,0 +1,73 @@
+---
+title: "Watches"
+toc: true
+number-sections: false
+---
+
+A watch polls one region and time interval for data that has not been
+collected yet, e.g. a Sentinel-1 scene that is still waiting to be ingested
+into the catalogue. It is a persisted request with a **handle**. Every poll
+collects into the same directory, reuses what earlier polls collected, and
+records what changed.
+
+## Python
+
+```python
+import collekt
+
+request = collekt.Request(region=collekt.Region.from_bbox((4.0, 6.0, 58.0, 60.0)), start="now", end="now")
+config = collekt.DatasetConfig(collekt.CopernicusDataSpace("copernicus_s1_grd"))
+watch = collekt.Watch.create(request, config, "data/collections", name="spill")
+
+result = watch.poll()          # run e.g. every 15 minutes
+for item in result.changes["added"]:
+    print(item["source"], item["path"])
+
+# Later, possibly from another process:
+watch = collekt.Watch.open("spill", "data/collections")
+watch.changes(since="2026-12-01T12:00:00Z")   # merged over the polls after that time
+```
+
+## Interval
+
+- `start` is fixed when the watch is created. `start="now"` therefore watches
+  from creation on.
+- `end="now"` is resolved again at every poll, so the interval is
+  `[start; time of the poll]` and only grows. Each history entry records the
+  resolved `end`.
+- A fixed `end` watches a closed interval, e.g. a past day whose data is still
+  being published.
+
+Creating a watch for the same request again returns the existing watch. Without
+`name`, the handle is derived from the region, interval, and datasets.
+
+## What counts as new
+
+A poll's `changes` compare its outputs with the previous poll (see
+[Polling for new data](manifest.qmd#polling-for-new-data)): `added` outputs were
+not there before, `updated` outputs have a new revision, and `removed` outputs
+disappeared from a source that otherwise ran without warnings.
+`Watch.changes(since=...)` merges the polls after `since` per output. An
+output that was added and then updated counts as added. One that was added and
+then removed is left out. One that was removed and then added again counts as
+updated.
+
+A watch never fails on a skipped source: the warning is reported and the poll is
+still recorded.
+
+## Daily sources
+
+Catalogue sources (Copernicus Data Space) search again on every poll. Sources
+that write one file per day (events, gridded fields) reuse their cached day
+file, including today's. Poll those with `use_cache=False` (`--no-cache`) to
+pick up late data. The watch's spec and history are kept, and re-collected files
+with identical content count as unchanged.
+
+## Layout
+
+```
+<output_dir>/watches/<handle>/
+  watch.json      # the watched request and datasets
+  history.json    # one entry per poll: run_at, end, summary, changes
+  data/           # the collection directory (manifest.json + source files)
+```

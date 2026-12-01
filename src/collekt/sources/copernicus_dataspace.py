@@ -113,6 +113,11 @@ def _search_params(request: Request, source: SourceConfig, collection: str) -> d
     return params
 
 
+def _identity(feature: dict[str, Any]) -> dict[str, str | None]:
+    """Return the catalogue product id and its `updated` time, for change detection."""
+    return {"item_id": feature.get("id"), "revision": (feature.get("properties") or {}).get("updated")}
+
+
 def _format_for(name: str) -> str:
     suffix = Path(name).suffix.lstrip(".").lower()
     return suffix or "unknown"
@@ -157,7 +162,8 @@ def fetch_copernicus_dataspace(
         name = product.get("file:local_path") or f"{feature.get('id', 'product')}"
         path = out_dir / name
         if should_reuse_cache(path.exists(), config):
-            results.append(_result(source, SourceStatus.REUSED, dataset_id, path=path, file_format=_format_for(name)))
+            reused = _result(source, SourceStatus.REUSED, dataset_id, path=path, file_format=_format_for(name))
+            results.append(replace(reused, **_identity(feature)))
             continue
         progress(source.name, f"downloading {name}")
         try:
@@ -165,7 +171,8 @@ def fetch_copernicus_dataspace(
         except Exception as exc:  # noqa: BLE001 - network/response failures are warnings, not fatal errors
             results.append(_result(source, SourceStatus.SKIPPED, dataset_id, message=str(exc)))
             continue
-        results.append(_result(source, SourceStatus.DOWNLOADED, dataset_id, path=path, file_format=_format_for(name)))
+        downloaded = _result(source, SourceStatus.DOWNLOADED, dataset_id, path=path, file_format=_format_for(name))
+        results.append(replace(downloaded, **_identity(feature)))
 
     if not results:
         return [_result(source, SourceStatus.SKIPPED, dataset_id, message="no downloadable products for this query")]
@@ -322,7 +329,7 @@ def _run_batch(
             if not path.resolve().is_relative_to(out_dir.resolve()):
                 results.append(failed(item, f"product path is outside the output directory: {name}"))
                 continue
-            product_result = replace(item, path=path, format=_format_for(name))
+            product_result = replace(item, path=path, format=_format_for(name), **_identity(feature))
             if should_reuse_cache(path.exists(), config):
                 results.append(replace(product_result, status=SourceStatus.REUSED, details=base.details))
                 continue

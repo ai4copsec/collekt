@@ -230,6 +230,9 @@ def _day_result(
         day=day.isoformat(),
         format="netcdf",
         details={"temporal": plan.day_dict(day), "slots": [slot.as_dict() for slot in slots]} | (details or {}),
+        # The file name carries the newest run, so a newer run updates the day
+        # instead of adding a new output and removing the old one.
+        item_id=day.isoformat(),
     )
 
 

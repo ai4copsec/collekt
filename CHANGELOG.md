@@ -13,6 +13,22 @@ under `[main]`; `just bump` copies them under the new version.
   travels with exports. A reused file without one gets a record marked
   `reconstructed`. It is written after the manifest, and a failed write is only
   a warning. Set `output.file_metadata: false` to turn it off.
+- detection of new data when a request is re-run: the manifest gives every kept
+  output a `key` and a `revision` and records a `changes` block (`added`,
+  `updated`, `removed`, `unchanged`, `previous_run`) against the previous
+  manifest of the same request, also returned as `Result.changes` and shown in
+  the CLI summary. Adapters can supply a better identity and version through the
+  new `SourceResult.item_id` and `SourceResult.revision` fields: Copernicus Data
+  Space uses the product id and catalogue `updated` time, and
+  `ecmwf_open_data_latest` keys day files by day, so a newer run counts as
+  updated. The manifest also gains `generated_at` and is written atomically.
+- `Watch` and `collekt watch create|poll|show|list`: a persisted request with a
+  handle, polled into one fixed collection directory under
+  `watches/<handle>/`. Each poll records its changes, and `Watch.changes(since=...)`
+  merges them across polls.
+- `Request` accepts `"now"` as `start` or `end`. A run resolves it once, so a
+  watch with `end="now"` covers `[start; now]` at every poll and a watch with
+  `start="now"` starts at its creation.
 
 ### Fixed
 
@@ -34,6 +50,7 @@ under `[main]`; `just bump` copies them under the new version.
   pattern, since `max_events` is now part of `{selection_hash}`. It still
   formats, so a custom pattern using it keeps working, but `collekt doctor`
   warns until `{selection_hash}` is added.
+
 
 ## [0.3.1] - 2026-12-01
 

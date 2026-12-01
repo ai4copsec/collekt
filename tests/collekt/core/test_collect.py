@@ -103,6 +103,8 @@ def test_download_writes_manifest_with_relative_paths(tmp_path):
     manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
     assert set(manifest) == {
         "manifest_schema_version",
+        "generated_at",
+        "changes",
         "request",
         "summary",
         "sources",
@@ -117,6 +119,53 @@ def test_download_writes_manifest_with_relative_paths(tmp_path):
     assert manifest["files"][0]["status"] == "downloaded"
     assert not Path(manifest["files"][0]["path"]).is_absolute()
     assert manifest["files"][0]["inspection"]["size_bytes"] > 0
+    assert manifest["files"][0]["key"] == manifest["files"][0]["path"]
+    assert manifest["files"][0]["revision"].startswith("sha256:")
+
+
+def test_rerun_with_cache_reports_nothing_new(tmp_path):
+    first = Fetcher(_request(), config=_config(tmp_path)).download()
+    second = Fetcher(_request(), config=_config(tmp_path)).download()
+
+    assert [item["source"] for item in first.changes["added"]] == ["s"]
+    assert first.changes["previous_run"] is None
+    assert second.changes["added"] == second.changes["updated"] == second.changes["removed"] == []
+    assert second.changes["unchanged"] == 1
+    assert second.changes["previous_run"] is not None
+
+
+def test_rerun_without_cache_compares_with_the_deleted_manifest(tmp_path):
+    Fetcher(_request(), config=_config(tmp_path)).download()
+
+    same = Fetcher(_request(), config=_config(tmp_path)).download(use_cache=False)
+
+    assert same.summary.downloaded == 1
+    assert same.changes["added"] == []
+    assert same.changes["unchanged"] == 1
+
+
+def test_rerun_reports_changed_content_as_updated(tmp_path, monkeypatch):
+    Fetcher(_request(), config=_config(tmp_path)).download()
+    monkeypatch.setattr(Path, "write_text", _write_newer)
+
+    result = Fetcher(_request(), config=_config(tmp_path)).download(use_cache=False)
+
+    assert [item["key"] for item in result.changes["updated"]] == ["fake/s.dat"]
+
+
+def test_failed_source_is_not_reported_as_removed(tmp_path):
+    Fetcher(_request(), config=_config(tmp_path)).download()
+
+    result = Fetcher(_request(), config=_config(tmp_path, fail=True)).download()
+
+    assert result.changes["removed"] == []
+
+
+_write_text = Path.write_text
+
+
+def _write_newer(path, text, *args, **kwargs):
+    return _write_text(path, "newer" if text == "data" else text, *args, **kwargs)
 
 
 def test_dry_run_plans_without_downloading(tmp_path):

@@ -172,6 +172,9 @@ def test_fetch_reuses_pieces_and_refreshes_forecast_values_when_a_newer_run_is_p
     fresher = Fetcher(_last_72h(), config=_cfg(tmp_path)).download()
     assert [item.status for item in fresher.results] == [SourceStatus.REUSED] * 3 + [SourceStatus.DOWNLOADED]
     assert fake_provider[24:] == [("20261127", 6, 0), ("20261127", 6, 3)]
+    # The newer run renames today's file; it is the same day, so it is updated, not added and removed.
+    assert [item["key"] for item in fresher.changes["updated"]] == ["2026-11-27"]
+    assert fresher.changes["added"] == fresher.changes["removed"] == []
 
     # The window moves on 3 hours: only the new 12 UTC value is downloaded (+12 h of the 06 UTC run).
     newest_run["now"] = NOW + timedelta(hours=3)

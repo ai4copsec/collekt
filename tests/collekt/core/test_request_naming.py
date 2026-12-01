@@ -129,3 +129,20 @@ def test_selection_hash_ignores_how_a_setting_is_written():
     assert hashed("era5", pad_deg=1) == hashed("era5", pad_deg=1.0)
     assert hashed("gfw", max_events=0) == hashed("gfw")
     assert hashed("gfw", max_events="50") == hashed("gfw", max_events=50) != hashed("gfw")
+
+def test_now_is_the_current_utc_time_and_resolved_fixes_it():
+    before = datetime.now(UTC)
+    request = Request(region=Region.from_bbox((0, 1, 50, 51)), start="2026-11-30", end="NOW")
+    resolved = request.resolved()
+    after = datetime.now(UTC)
+
+    assert before <= resolved.end_datetime <= after
+    assert resolved.end_datetime == resolved.end_datetime
+    assert resolved.start == "2026-11-30"
+    assert request.end == "NOW"
+
+
+def test_omitted_end_is_still_the_end_of_the_start_day():
+    request = Request(region=Region.from_bbox((0, 1, 50, 51)), start="2026-11-30").resolved()
+
+    assert request.end_datetime == datetime(2026, 11, 30, 23, 59, 59, 999999, tzinfo=UTC)

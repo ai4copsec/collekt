@@ -13,6 +13,7 @@ skipped, and it is the contract downstream consumers rely on.
 ```json
 {
   "manifest_schema_version": "0.1",
+  "generated_at": "2026-12-01T09:00:00Z",
   "request": {
     "region": {"west": -6.0, "east": 20.0, "south": 35.0, "north": 45.0},
     "start": "2023-06-15T00:00:00Z",
@@ -20,8 +21,9 @@ skipped, and it is the contract downstream consumers rely on.
     "metadata": {}
   },
   "summary": {"planned": 0, "downloaded": 1, "reused": 0, "skipped": 0, "failed": 0},
+  "changes": {"previous_run": null, "added": [ { "source": "cmems_glorys_my", "key": "cmems/global/glorys/…nc", "path": "cmems/global/glorys/…nc" } ], "updated": [], "removed": [], "unchanged": 0},
   "sources": { "cmems_glorys_my": { "kind": "cmems", "variables": ["uo", "vo"], "...": "..." } },
-  "files":    [ { "source": "cmems_glorys_my", "status": "downloaded", "path": "cmems/global/glorys/…nc", "format": "netcdf", "inspection": {"size_bytes": 12345, "data_variables": ["uo", "vo"]} } ],
+  "files":    [ { "source": "cmems_glorys_my", "status": "downloaded", "path": "cmems/global/glorys/…nc", "key": "cmems/global/glorys/…nc", "revision": "sha256:…", "format": "netcdf", "inspection": {"size_bytes": 12345, "data_variables": ["uo", "vo"]} } ],
   "planned":  [],
   "warnings": [],
   "failures": []
@@ -74,6 +76,45 @@ without its collection's manifest:
 
 Set `output.file_metadata: false` (e.g. in a downstream `conf_dir`'s
 `default.yaml`) to stop writing them.
+
+## Polling for new data
+
+To poll an interval that ends at `"now"`, use a [watch](watch.qmd): a plain
+request directory is named after its dates, so a moving end would start
+without a baseline.
+
+Re-running the same request (same region and time range) writes its manifest in
+the same request directory. Before overwriting it, collekt compares the new
+outputs with the previous manifest and records the result under `changes`, which
+is also returned as `Result.changes`:
+
+- each kept output has a **`key`** (what it is) and a **`revision`** (which
+  version). The key is the output path, unless the source has a better identity:
+  Copernicus Data Space uses the catalogue product id and `ecmwf_open_data_latest`
+  uses the day. The revision is a SHA-256 of the file (a directory is summarised
+  by its file names and sizes), unless the source has a better version, such as
+  the Data Space catalogue's `updated` time. A reused file whose key and path
+  have not changed keeps its recorded revision and is not hashed again;
+- `added` lists keys that the previous run did not have, `updated` lists keys
+  whose revision changed, and `unchanged` counts the rest;
+- `removed` lists keys that disappeared. Only sources that kept outputs this run
+  without any warning are checked, so a transient failure is not reported as a
+  removal;
+- `previous_run` is the previous manifest's `generated_at`, or `null` on the
+  first run, which reports everything as `added`.
+
+```python
+result = Fetcher(request, config=config).download()
+if result.changes["added"]:
+    ...  # e.g. the awaited Sentinel-1 scene has been ingested
+```
+
+Catalogue sources (Copernicus Data Space) search again on every run, so newly
+ingested products appear in `added` with the cache on. Sources that write one
+file per day (events, gridded fields) reuse a cached day file, so it cannot pick
+up late data. When polling these sources, re-fetch with `use_cache=False`
+(`--no-cache`). The comparison still uses the previous manifest, and a re-fetched
+file with identical content counts as `unchanged`.
 
 ## Batch provenance
 

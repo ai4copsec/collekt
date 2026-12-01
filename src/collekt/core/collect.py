@@ -8,11 +8,11 @@ providers, only the `SourceAdapter` contract.
 
 from __future__ import annotations
 
-import json
 import shutil
 from dataclasses import replace
 
 from collekt.core.batching import validate_batch_days
+from collekt.core.changes import read_manifest, with_revisions
 from collekt.core.config import Config, selection_error
 from collekt.core.manifest import with_inspection, write_file_metadata, write_manifest
 from collekt.core.naming import pattern_values, request_directory
@@ -49,7 +49,8 @@ def run_collection(
     """Run collection orchestration for a request.
 
     Args:
-        request: Region, time window, and metadata.
+        request: Region, time window, and metadata. `"now"` bounds are fixed
+            once, at the start of the run.
         config: Resolved internal source configuration.
         strict: Override config strict mode. If true, warnings become a final
             `RuntimeError` after the manifest is written.
@@ -63,12 +64,15 @@ def run_collection(
             `None` retains the adapters' default behavior.
 
     Returns:
-        Collection result with files, manifest path, and summary counts.
+        Collection result with files, manifest path, summary counts, and the
+        changes since the previous run of the same request (also when
+        `use_cache` is false).
 
     Raises:
         RuntimeError: If strict mode is enabled and any source was skipped or failed.
     """
     validate_batch_days(batch_days)
+    request = request.resolved()
     cfg = config
     if not use_cache:
         cfg = replace(cfg, cache=replace(cfg.cache, reuse_existing=False, overwrite=True))
@@ -88,6 +92,8 @@ def run_collection(
         errors.extend(_batch_errors(selected))
     if errors:
         raise ValueError("; ".join(errors))
+    manifest_path = request_dir / cfg.output.manifest_name
+    previous = read_manifest(manifest_path)
     if not dry_run and not use_cache and request_dir.exists() and request_dir != cfg.output.root:
         shutil.rmtree(request_dir)
     if not dry_run:
@@ -120,21 +126,22 @@ def run_collection(
         else:
             results.extend(adapter.fetch(request, source, cfg, request_dir, progress=progress))
 
-    results = _restore_batch_provenance(results, request_dir, cfg.output.manifest_name)
-    result_tuple = tuple(results) if dry_run else with_inspection(tuple(results))
+    results = _restore_batch_provenance(results, request_dir, previous)
+    result_tuple = tuple(results) if dry_run else with_revisions(with_inspection(tuple(results)), request_dir, previous)
     summary = summarize(result_tuple)
-    manifest_path = request_dir / cfg.output.manifest_name
+    changes = None
     if not dry_run:
-        write_manifest(
+        changes = write_manifest(
             request=request,
             config=cfg,
             request_dir=request_dir,
             manifest_path=manifest_path,
             results=result_tuple,
             summary=summary,
-        )
+            previous=previous,
+        )["changes"]
     if not dry_run and cfg.output.file_metadata:
-        write_file_metadata(request=request, config=cfg, results=result_tuple)
+        write_file_metadata(request=request, config=cfg, request_dir=request_dir, results=result_tuple)
     files = tuple(result.path for result in result_tuple if result.path is not None)
     effective_strict = cfg.cache.strict if strict is None else strict
     if effective_strict and summary.has_warnings:
@@ -145,6 +152,7 @@ def run_collection(
         files=files,
         results=result_tuple,
         summary=summary,
+        changes=changes,
     )
 
 
@@ -167,11 +175,9 @@ def _batch_errors(selected):
     return errors
 
 
-def _restore_batch_provenance(results, request_dir, manifest_name):
+def _restore_batch_provenance(results, request_dir, manifest):
     """Retain the actual retrieval provenance when a later run reuses files."""
-    try:
-        manifest = json.loads((request_dir / manifest_name).read_text())
-    except (OSError, ValueError):
+    if manifest is None:
         return results
     previous = {(item.get("source"), item.get("path")): item for item in manifest.get("files", [])}
     restored = []

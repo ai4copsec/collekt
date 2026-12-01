@@ -30,6 +30,7 @@ from collekt.core.doctor import DoctorCheck, run_doctor
 from collekt.core.fetcher import Fetcher
 from collekt.core.request import Region, Request
 from collekt.core.result import Result
+from collekt.core.watch import Watch
 
 from .version import __version__, __version_info__
 
@@ -58,6 +59,7 @@ __all__ = [
     "Region",
     "Request",
     "Result",
+    "Watch",
     "SkyTruth",
     "available_datasets",
     "describe_datasets",

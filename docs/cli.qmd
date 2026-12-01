@@ -112,6 +112,20 @@ collekt fetch \
 Pass `--strict` when skipped sources should make the command fail instead of
 being reported in the result summary.
 
+## Watch for New Data
+
+`collekt watch` polls one region and time interval and reports what is new
+since the previous poll. `--end now` makes the interval grow with every poll.
+See [Watches](watch.qmd).
+
+```bash
+collekt watch create --bbox 4 6 58 60 --start now --end now \
+  --dataset-config s1.yaml --output-dir data/collections --name spill
+collekt watch poll spill --output-dir data/collections
+collekt watch show spill --output-dir data/collections --since 2026-12-01T12:00:00Z
+collekt watch list --output-dir data/collections
+```
+
 ## Catalog Overlays
 
 Use `--conf-dir` when a project needs to add or override source catalog entries.

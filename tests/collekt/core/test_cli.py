@@ -159,3 +159,25 @@ def test_config_show_prints_merged_configuration(capsys):
 
     assert code == 0
     assert "manifest.json" in capsys.readouterr().out
+
+
+def test_watch_create_poll_show_and_list(tmp_path, capsys, monkeypatch):
+    from collekt.sources import copernicus_dataspace
+
+    product = {"id": "A", "assets": {"Product": {"href": "https://x/A", "file:local_path": "A.SAFE.zip"}}}
+    monkeypatch.setattr(copernicus_dataspace, "_credentials", lambda: ("user", "pass"))
+    monkeypatch.setattr(copernicus_dataspace, "_login", lambda username, password: "token")
+    monkeypatch.setattr(copernicus_dataspace, "_search", lambda token, params: {"features": [product]})
+    monkeypatch.setattr(copernicus_dataspace, "_download", lambda url, token, path: path.write_text("product"))
+    datasets = tmp_path / "datasets.yaml"
+    datasets.write_text("datasets:\n  - provider: copernicus_dataspace\n    key: copernicus_s1_grd\n")
+    out = str(tmp_path / "out")
+
+    create = ["watch", "create", "--bbox", "4", "6", "58", "60", "--start", "2026-11-30", "--end", "now"]
+    assert run([*create, "--dataset-config", str(datasets), "--output-dir", out, "--name", "spill"]) == 0
+    assert run(["watch", "poll", "spill", "--output-dir", out]) == 0
+    assert "1 added" in capsys.readouterr().out
+    assert run(["watch", "show", "spill", "--output-dir", out]) == 0
+    assert "A.SAFE.zip" in capsys.readouterr().out
+    assert run(["watch", "list", "--output-dir", out]) == 0
+    assert "spill" in capsys.readouterr().out

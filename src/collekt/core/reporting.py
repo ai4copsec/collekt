@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
@@ -52,6 +53,16 @@ def summarize(results: Iterable[SourceResult]) -> Summary:
     )
 
 
+def describe_changes(changes: dict[str, Any]) -> str:
+    """Return a one-line account of what a run changed since the previous run."""
+    since = changes.get("previous_run")
+    counts = (
+        f"{len(changes['added'])} added, {len(changes['updated'])} updated, "
+        f"{len(changes['removed'])} removed, {changes['unchanged']} unchanged"
+    )
+    return f"Changes: {counts} since {since}" if since else f"Changes: {counts} (first run)"
+
+
 class CliReporter:
     """Render progress, warnings, and a summary banner."""
 
@@ -85,8 +96,9 @@ class CliReporter:
         *,
         title: str = "collekt collection complete",
         manifest_written: bool = True,
+        changes: dict[str, Any] | None = None,
     ) -> None:
-        """Render the final collection summary."""
+        """Render the final collection summary, with the changes since the previous run if given."""
         manifest_text = manifest_path.name if manifest_written else "not written"
         text = (
             f"Planned: {summary.planned}  Downloaded: {summary.downloaded}  Reused: {summary.reused}  "
@@ -94,4 +106,6 @@ class CliReporter:
             f"Output: {output_dir}\n"
             f"Manifest: {manifest_text}"
         )
+        if changes is not None:
+            text += f"\n{describe_changes(changes)}"
         self.console.print(Panel(text, title=title, border_style="green"))

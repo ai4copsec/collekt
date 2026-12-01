@@ -24,6 +24,8 @@ src/collekt/
     fetcher.py             # Fetcher workflow (check / plan / download / export)
     result.py              # Result
     manifest.py            # manifest builder + post-fetch inspection
+    watch.py               # Watch: persisted request polled for new data
+    changes.py             # output key/revision + diff against the previous manifest
     datasets.py            # DatasetConfig + provider selection dataclasses
     catalog.py             # available_datasets / describe_datasets (read-only catalog view)
     reporting.py           # Summary, summarize, CliReporter
@@ -83,6 +85,8 @@ src/collekt/
     main.py                # thin entry point: build parser from commands, dispatch
     commands/              # one module per subcommand (register + execute)
       fetch.py             #   `collekt fetch`
+      watch.py             #   `collekt watch create|poll|show|list`
+      region.py            #   region options shared by fetch and watch
       doctor.py            #   `collekt doctor`
       config.py            #   `collekt config show`
 ```

@@ -814,6 +814,39 @@ def test_dataspace_downloads_products(tmp_path, monkeypatch):
     assert result.results[0].format == "zip"
 
 
+def _product(product_id, updated="2026-11-30T10:00:00Z"):
+    return {
+        "id": product_id,
+        "properties": {"updated": updated},
+        "assets": {"Product": {"href": f"https://x/{product_id}", "file:local_path": f"{product_id}.SAFE.zip"}},
+    }
+
+
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_dataspace_rerun_reports_only_newly_ingested_products(tmp_path, monkeypatch, use_cache):
+    config = _cfg(tmp_path, dataspace=DATASPACE)
+    _stub_dataspace(monkeypatch, [_product("A")])
+    Fetcher(_request(), config=config).download()
+    _stub_dataspace(monkeypatch, [_product("A"), _product("B")])
+
+    result = Fetcher(_request(), config=config).download(use_cache=use_cache)
+
+    assert result.changes["added"] == [{"source": "dataspace", "key": "B", "path": "dataspace/B.SAFE.zip"}]
+    assert result.changes["updated"] == []
+    assert result.changes["unchanged"] == 1
+
+
+def test_dataspace_reprocessed_product_is_reported_as_updated(tmp_path, monkeypatch):
+    config = _cfg(tmp_path, dataspace=DATASPACE)
+    _stub_dataspace(monkeypatch, [_product("A")])
+    Fetcher(_request(), config=config).download()
+    _stub_dataspace(monkeypatch, [_product("A", updated="2026-12-01T08:00:00Z")])
+
+    result = Fetcher(_request(), config=config).download()
+
+    assert [item["key"] for item in result.changes["updated"]] == ["A"]
+
+
 def test_dataspace_no_products_is_a_warning(tmp_path, monkeypatch):
     _stub_dataspace(monkeypatch, [])
     result = Fetcher(_request(), config=_cfg(tmp_path, dataspace=DATASPACE)).download()
