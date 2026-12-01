@@ -5,6 +5,8 @@ under `[main]`; `just bump` copies them under the new version.
 
 ## [main]
 
+## [0.3.1] - 2026-12-01
+
 ### Added
 
 - a generic `file_archive` source adapter and `FileArchive` `DatasetSelection`
