@@ -235,6 +235,27 @@ def test_an_interrupted_piece_write_is_not_cached(newest_run, fake_provider, mon
     assert list((tmp_path / "ecmwf/ifs_latest/pieces").iterdir()) == []
 
 
+def test_a_failed_day_write_is_not_reused(newest_run, fake_provider, monkeypatch, tmp_path):
+    import xarray as xr
+
+    to_netcdf = xr.Dataset.to_netcdf
+
+    def interrupted_write(self, path, *args, **kwargs):
+        if "pieces" in Path(path).parts:  # only the day files fail
+            return to_netcdf(self, path, *args, **kwargs)
+        Path(path).write_text("half a file", encoding="utf-8")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(xr.Dataset, "to_netcdf", interrupted_write)
+    failed = Fetcher(_last_72h(), config=_cfg(tmp_path)).download().results
+    assert {item.status for item in failed} == {SourceStatus.SKIPPED}
+    assert failed[-1].message == "disk full"
+
+    monkeypatch.setattr(xr.Dataset, "to_netcdf", to_netcdf)
+    retried = Fetcher(_last_72h(), config=_cfg(tmp_path)).download().results
+    assert {item.status for item in retried} == {SourceStatus.DOWNLOADED}
+
+
 def test_bundled_catalog_offers_both_resolutions():
     sources = get_config().sources
     assert sources["ecmwf_ifs_latest_0p25"].kind == sources["ecmwf_ifs_latest_0p1"].kind == "ecmwf_open_data_latest"

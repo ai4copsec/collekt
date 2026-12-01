@@ -334,7 +334,11 @@ def _retrieve_piece(client: Any, request: Request, source: SourceConfig, slot: _
 
 
 def _write_day(pieces: list[tuple[_Slot, Path]], path: Path) -> None:
-    """Stack a day's pieces along ``valid_time``, recording each value's run and lead time."""
+    """Stack a day's pieces along ``valid_time``, recording each value's run and lead time.
+
+    The day file is written under a temporary name and renamed once complete, so a
+    failed write never leaves a partial day file that later requests would reuse.
+    """
     import numpy as np
     import xarray as xr
 
@@ -352,7 +356,12 @@ def _write_day(pieces: list[tuple[_Slot, Path]], path: Path) -> None:
     day = xr.concat(parts, dim="valid_time", coords="minimal", compat="override")
     day["source_cycle"].attrs["long_name"] = "IFS run the value was read from"
     day["forecast_step"].attrs.update(long_name="lead time from source_cycle", units="hours")
-    day.to_netcdf(path)
+    partial_path = path.with_suffix(".partial.nc")
+    try:
+        day.to_netcdf(partial_path)
+        partial_path.replace(path)
+    finally:
+        partial_path.unlink(missing_ok=True)
 
 
 def fetch_ecmwf_open_data_latest(
