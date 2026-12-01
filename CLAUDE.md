@@ -41,6 +41,14 @@ pass. Add or update a test for any behavior you change.
 3. Touch only what you must. Clean up only your own mess.
 4. Define success criteria. Loop until verified.
 
+## Reuse the shared source helpers
+
+Before writing file or cache handling in a source adapter, check
+`src/collekt/sources/` for an existing helper. In particular, write every output
+or cached file through `staged_output()` (`sources/batching/common.py`). Never
+hand-roll a temporary file plus rename: a partial file left at the final path
+would be reused as a cache hit.
+
 ## Committing
 
 When asked to, create a commit with all recent changes. Do not add the line about

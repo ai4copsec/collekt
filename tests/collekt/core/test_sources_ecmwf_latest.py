@@ -10,6 +10,7 @@ import pytest
 from collekt import Fetcher
 from collekt.core.config import get_config
 from collekt.core.request import Region, Request
+from collekt.sources import ecmwf_open_data
 from collekt.sources import ecmwf_open_data_latest as latest_adapter
 from collekt.sources.base import SourceStatus
 
@@ -92,7 +93,7 @@ def fake_provider(monkeypatch):
         ).to_netcdf(output_path)
         return []
 
-    monkeypatch.setattr(latest_adapter, "_client_class", lambda: FakeClient)
+    monkeypatch.setattr(ecmwf_open_data, "_client_class", lambda: FakeClient)
     monkeypatch.setattr(latest_adapter, "_crop_to_netcdf", fake_crop)
     return retrieved
 
@@ -196,7 +197,7 @@ def test_fetch_reuses_pieces_and_refreshes_forecast_values_when_a_newer_run_is_p
 
 
 def test_a_failed_lead_time_leaves_a_gap_that_the_next_request_fills(newest_run, fake_provider, monkeypatch, tmp_path):
-    working = latest_adapter._client_class()
+    working = ecmwf_open_data._client_class()
 
     class Flaky(working):
         def retrieve(self, body, target):
@@ -204,7 +205,7 @@ def test_a_failed_lead_time_leaves_a_gap_that_the_next_request_fills(newest_run,
                 raise ConnectionError("mirror hiccup")
             super().retrieve(body, target)
 
-    monkeypatch.setattr(latest_adapter, "_client_class", lambda: Flaky)
+    monkeypatch.setattr(ecmwf_open_data, "_client_class", lambda: Flaky)
     results = Fetcher(_last_72h(), config=_cfg(tmp_path)).download().results
     assert [item.status for item in results] == [SourceStatus.DOWNLOADED] * 4
     today = results[-1]
@@ -215,7 +216,7 @@ def test_a_failed_lead_time_leaves_a_gap_that_the_next_request_fills(newest_run,
         "unavailable": "download failed: mirror hiccup",
     }
 
-    monkeypatch.setattr(latest_adapter, "_client_class", lambda: working)
+    monkeypatch.setattr(ecmwf_open_data, "_client_class", lambda: working)
     downloaded = len(fake_provider)
     retried = Fetcher(_last_72h(), config=_cfg(tmp_path)).download().results[-1]
     assert retried.status == SourceStatus.DOWNLOADED
@@ -254,6 +255,27 @@ def test_a_failed_day_write_is_not_reused(newest_run, fake_provider, monkeypatch
     monkeypatch.setattr(xr.Dataset, "to_netcdf", to_netcdf)
     retried = Fetcher(_last_72h(), config=_cfg(tmp_path)).download().results
     assert {item.status for item in retried} == {SourceStatus.DOWNLOADED}
+
+
+def test_variables_missing_from_cached_pieces_are_still_reported(newest_run, fake_provider, monkeypatch, tmp_path):
+    import shutil
+
+    crop = latest_adapter._crop_to_netcdf
+
+    def without_10v(raw_path, output_path, region, pad_deg, resolution, params):
+        return crop(raw_path, output_path, region, pad_deg, resolution, ("10u",))
+
+    monkeypatch.setattr(latest_adapter, "_crop_to_netcdf", without_10v)
+    first = Fetcher(_last_72h(), config=_cfg(tmp_path)).download()
+    assert first.results[0].message == "missing from the cropped file (provider limitation): 10v"
+
+    # Rebuild the day files from the cached pieces only: the gap must still be reported.
+    shutil.rmtree(first.output_dir)
+    downloaded = len(fake_provider)
+    rebuilt = Fetcher(_last_72h(), config=_cfg(tmp_path)).download()
+    assert len(fake_provider) == downloaded
+    assert rebuilt.results[0].status == SourceStatus.DOWNLOADED
+    assert rebuilt.results[0].message == "missing from the cropped file (provider limitation): 10v"
 
 
 def test_bundled_catalog_offers_both_resolutions():

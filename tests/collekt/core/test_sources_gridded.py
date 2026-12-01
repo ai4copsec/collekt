@@ -509,7 +509,7 @@ def test_ecmwf_latest_run_probes_the_last_lead_time_and_falls_back_to_today(tmp_
     source = _cfg(tmp_path, ecmwf_open_data_forecast=ECMWF).sources["ecmwf_open_data_forecast"]
     monkeypatch.setattr(ecmwf_open_data, "_client_class", lambda: Client)
     assert ecmwf_open_data._latest_run(source) == date(2026, 11, 25)
-    assert calls[1] == {"type": "fc", "stream": "oper", "time": 0, "step": 360}
+    assert calls[1] == {"type": "fc", "stream": "oper", "levtype": "sfc", "time": 0, "step": 360}
 
     class Offline(Client):
         def latest(self, **kwargs):

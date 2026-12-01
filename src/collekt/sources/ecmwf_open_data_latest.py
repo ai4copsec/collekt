@@ -54,13 +54,15 @@ from collekt.sources.base import (
     register_adapter,
     should_reuse_cache,
 )
+from collekt.sources.batching.common import staged_output
 from collekt.sources.ecmwf_open_data import (
     DEFAULT_DATASET_ID,
     DEFAULT_PAD_DEG,
-    _client_class,
+    _client,
     _crop_to_netcdf,
     _grid_resolution,
     _padded_bbox,
+    _probe_latest,
     _published_steps,
 )
 from collekt.sources.planning import output_path
@@ -115,18 +117,7 @@ def _slot_times(request: Request, sampling: timedelta) -> list[datetime]:
 
 def _newest_published_run(source: SourceConfig) -> datetime:
     """Return the newest run published on ECMWF Open Data (``HEAD`` probes; raises if none)."""
-    client = _client_class()(
-        source=str(source.raw.get("source", "ecmwf")),
-        model=str(source.raw.get("model", "ifs")),
-        resol=str(source.raw.get("resol", "0p25")),
-    )
-    latest = client.latest(
-        type=str(source.raw.get("type", "fc")),
-        stream=str(source.raw.get("stream", "oper")),
-        levtype=str(source.raw.get("levtype", "sfc")),
-        step=PROBE_STEP,
-    )
-    return latest.replace(tzinfo=UTC)
+    return _probe_latest(source, step=PROBE_STEP).replace(tzinfo=UTC)
 
 
 def _newest_runs(source: SourceConfig, times: list[datetime]) -> tuple[datetime, str | None]:
@@ -297,15 +288,14 @@ def plan_ecmwf_open_data_latest(
     return results
 
 
-def _retrieve_piece(client: Any, request: Request, source: SourceConfig, slot: _Slot, path: Path) -> list[str]:
+def _retrieve_piece(client: Any, request: Request, source: SourceConfig, slot: _Slot, path: Path) -> None:
     """Download one run's lead time, crop it to the request region, and write NetCDF.
 
-    The piece is written under a temporary name and renamed once complete, so an
-    interrupted write never leaves a partial piece that later requests would reuse.
+    The piece is staged and published once complete, so an interrupted write never
+    leaves a partial piece that later requests would reuse.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     raw_path = path.with_suffix(".raw.grib2")
-    partial_path = path.with_suffix(".partial.nc")
     body = {
         "date": f"{slot.run:%Y%m%d}",
         "time": slot.run.hour,
@@ -317,35 +307,38 @@ def _retrieve_piece(client: Any, request: Request, source: SourceConfig, slot: _
     }
     try:
         client.retrieve(body, target=str(raw_path))
-        resol = str(source.raw.get("resol", "0p25"))
-        missing = _crop_to_netcdf(
-            raw_path,
-            partial_path,
-            request.region,
-            float(source.raw.get("pad_deg", DEFAULT_PAD_DEG)),
-            _grid_resolution(resol),
-            source.variables,
-        )
-        partial_path.replace(path)
-        return missing
+        with staged_output(path) as staged:
+            _crop_to_netcdf(
+                raw_path,
+                staged,
+                request.region,
+                float(source.raw.get("pad_deg", DEFAULT_PAD_DEG)),
+                _grid_resolution(str(source.raw.get("resol", "0p25"))),
+                source.variables,
+            )
     finally:
         raw_path.unlink(missing_ok=True)
-        partial_path.unlink(missing_ok=True)
 
 
-def _write_day(pieces: list[tuple[_Slot, Path]], path: Path) -> None:
+def _write_day(pieces: list[tuple[_Slot, Path]], path: Path, params: tuple[str, ...]) -> list[str]:
     """Stack a day's pieces along ``valid_time``, recording each value's run and lead time.
 
-    The day file is written under a temporary name and renamed once complete, so a
-    failed write never leaves a partial day file that later requests would reuse.
+    The day file is staged and published once complete, so a failed write never
+    leaves a partial day file that later requests would reuse.
+
+    Returns:
+        The requested ``params`` missing from at least one piece, cached or fresh:
+        their values are NaN at those time steps, or absent from the day file.
     """
     import numpy as np
     import xarray as xr
 
     parts = []
+    missing: set[str] = set()
     for slot, piece in pieces:
         with xr.open_dataset(piece) as dataset:
             loaded = dataset.load()
+        missing.update(param for param in params if param not in loaded.data_vars)
         loaded = loaded.drop_vars([name for name in ("time", "step", "valid_time") if name in loaded.coords])
         parts.append(
             loaded.expand_dims(valid_time=[np.datetime64(slot.time.replace(tzinfo=None), "ns")]).assign_coords(
@@ -356,12 +349,9 @@ def _write_day(pieces: list[tuple[_Slot, Path]], path: Path) -> None:
     day = xr.concat(parts, dim="valid_time", coords="minimal", compat="override")
     day["source_cycle"].attrs["long_name"] = "IFS run the value was read from"
     day["forecast_step"].attrs.update(long_name="lead time from source_cycle", units="hours")
-    partial_path = path.with_suffix(".partial.nc")
-    try:
-        day.to_netcdf(partial_path)
-        partial_path.replace(path)
-    finally:
-        partial_path.unlink(missing_ok=True)
+    with staged_output(path) as staged:
+        day.to_netcdf(staged)
+    return sorted(missing)
 
 
 def fetch_ecmwf_open_data_latest(
@@ -392,19 +382,14 @@ def fetch_ecmwf_open_data_latest(
             continue
         pieces: list[tuple[_Slot, Path]] = []
         failed: dict[datetime, str] = {}
-        missing_params: set[str] = set()
         for slot in available:
             piece = _piece_path(request, source, config, slot)
             if not should_reuse_cache(piece.exists(), config):
                 progress(source.name, f"downloading +{slot.step} h of the {_iso(slot.run)} IFS run")
                 try:
                     if client is None:
-                        client = _client_class()(
-                            source=str(source.raw.get("source", "ecmwf")),
-                            model=str(source.raw.get("model", "ifs")),
-                            resol=str(source.raw.get("resol", "0p25")),
-                        )
-                    missing_params.update(_retrieve_piece(client, request, source, slot, piece))
+                        client = _client(source)
+                    _retrieve_piece(client, request, source, slot, piece)
                 except Exception as exc:  # noqa: BLE001 - provider availability failures are warnings
                     failed[slot.time] = f"download failed: {exc}"
                     continue
@@ -418,13 +403,12 @@ def fetch_ecmwf_open_data_latest(
         if failed:
             path = _day_path(request, source, request_dir, day, [slot for slot, _ in pieces])
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            _write_day(pieces, path)
+            missing_params = _write_day(pieces, path, source.variables)
         except Exception as exc:  # noqa: BLE001 - a corrupt piece is reported, not raised
             results.append(_day_result(source, day, plan, slots, SourceStatus.SKIPPED, message=str(exc)))
             continue
         if missing_params:
-            limitation = f"missing from the cropped file (provider limitation): {', '.join(sorted(missing_params))}"
+            limitation = f"missing from the cropped file (provider limitation): {', '.join(missing_params)}"
             message = f"{message}; {limitation}" if message else limitation
         results.append(_day_result(source, day, plan, slots, SourceStatus.DOWNLOADED, path=path, message=message))
     return results

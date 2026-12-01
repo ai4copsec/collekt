@@ -72,6 +72,29 @@ def _published_steps(run_hour: int) -> list[int]:
     return list(range(0, 145, 3))
 
 
+def _client(source: SourceConfig) -> Any:
+    """Return an ECMWF Open Data client for the source's ``source``, ``model`` and ``resol``."""
+    return _client_class()(
+        source=str(source.raw.get("source", "ecmwf")),
+        model=str(source.raw.get("model", "ifs")),
+        resol=str(source.raw.get("resol", "0p25")),
+    )
+
+
+def _probe_latest(source: SourceConfig, **filters: Any) -> datetime:
+    """Return the newest run of the source's product published on ECMWF Open Data.
+
+    Probes with ``HEAD`` requests; `filters` (e.g. ``time``, ``step``) narrow the
+    probed file. Raises when no run is found.
+    """
+    return _client(source).latest(
+        type=str(source.raw.get("type", "fc")),
+        stream=str(source.raw.get("stream", "oper")),
+        levtype=str(source.raw.get("levtype", "sfc")),
+        **filters,
+    )
+
+
 def _latest_run(source: SourceConfig) -> date:
     """Return the date of the newest run published up to its last lead time.
 
@@ -80,17 +103,7 @@ def _latest_run(source: SourceConfig) -> date:
     """
     run_hour = _run_hour(source)
     try:
-        client = _client_class()(
-            source=str(source.raw.get("source", "ecmwf")),
-            model=str(source.raw.get("model", "ifs")),
-            resol=str(source.raw.get("resol", "0p25")),
-        )
-        latest = client.latest(
-            type=str(source.raw.get("type", "fc")),
-            stream=str(source.raw.get("stream", "oper")),
-            time=run_hour,
-            step=max(_published_steps(run_hour)),
-        )
+        latest = _probe_latest(source, time=run_hour, step=max(_published_steps(run_hour)))
     except Exception:  # noqa: BLE001 - an unreachable provider falls back to today's run
         return today()
     return latest.date()
@@ -238,7 +251,6 @@ def fetch_ecmwf_open_data(
     out_dir = request_dir / source.path
     out_dir.mkdir(parents=True, exist_ok=True)
     dataset_id = source.dataset_id or DEFAULT_DATASET_ID
-    model = str(source.raw.get("model", "ifs"))
     resol = str(source.raw.get("resol", "0p25"))
     pad_deg = float(source.raw.get("pad_deg", DEFAULT_PAD_DEG))
     resolution = _grid_resolution(resol)
@@ -279,7 +291,7 @@ def fetch_ecmwf_open_data(
         )
         try:
             if client is None:
-                client = _client_class()(source=str(source.raw.get("source", "ecmwf")), model=model, resol=resol)
+                client = _client(source)
             client.retrieve(_request_for_day(source, day, plan, run_day), target=str(raw_path))
             missing = _crop_to_netcdf(raw_path, output_path, request.region, pad_deg, resolution, source.variables)
         except Exception as exc:  # noqa: BLE001 - provider availability failures are warnings
@@ -411,11 +423,7 @@ def _merge_batch(members: list[SourceResult]) -> dict[str, Any]:
 
 def _retrieve_batch(request: Request, source: SourceConfig, payload: dict[str, Any], path: Path) -> str | None:
     resol = str(source.raw.get("resol", "0p25"))
-    client = _client_class()(
-        source=str(source.raw.get("source", "ecmwf")),
-        model=str(source.raw.get("model", "ifs")),
-        resol=resol,
-    )
+    client = _client(source)
     raw = path.with_suffix(".grib2")
     client.retrieve(payload, target=str(raw))
     missing = _crop_to_netcdf(
