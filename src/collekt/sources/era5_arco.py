@@ -270,5 +270,7 @@ register_adapter(
         plan=plan_era5_arco,
         diagnose=diagnose,
         known_raw_keys=frozenset({"store", "pad_deg"}),
+        # `pad_deg` widens the crop around the region, so it changes what a file holds.
+        selection_keys=frozenset({"variables", "pad_deg"}),
     )
 )

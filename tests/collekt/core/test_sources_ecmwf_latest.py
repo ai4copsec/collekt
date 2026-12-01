@@ -278,6 +278,27 @@ def test_variables_missing_from_cached_pieces_are_still_reported(newest_run, fak
     assert rebuilt.results[0].message == "missing from the cropped file (provider limitation): 10v"
 
 
+def test_pieces_are_keyed_on_the_variables_and_the_crop_margin(tmp_path):
+    # Pieces are shared by every request under <root>/<path>/pieces: a piece cut for other
+    # variables or another `pad_deg` must not be reused.
+    def piece(**fields):
+        config = get_config(
+            overrides={
+                "source_catalogs": [],
+                "output": {"root": str(tmp_path)},
+                "sources": {"ifs_latest": LATEST | fields},
+            }
+        )
+        slot = latest_adapter._Slot(_utc(2026, 11, 27, 0), run=_utc(2026, 11, 27, 0), step=0)
+        return latest_adapter._piece_path(_last_72h(), config.sources["ifs_latest"], config, slot)
+
+    base = piece()
+    assert base.parent == tmp_path / "ecmwf/ifs_latest/pieces"
+    assert piece(variables=["10v", "10u"]) == base
+    assert piece(variables=["10u"]) != base
+    assert piece(pad_deg=1.0) != base
+
+
 def test_bundled_catalog_offers_both_resolutions():
     sources = get_config().sources
     assert sources["ecmwf_ifs_latest_0p25"].kind == sources["ecmwf_ifs_latest_0p1"].kind == "ecmwf_open_data_latest"

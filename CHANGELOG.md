@@ -14,8 +14,9 @@ under `[main]`; `just bump` copies them under the new version.
 ### Fixed
 
 - changing a dataset's selection (`variables`, CMEMS `depth`, GFW `datasets` /
-  `max_events`, SkyTruth `limit`) no longer reuses a file cached for the previous
-  selection (#27). Output names gain a `{selection_hash}` placeholder, part of the
+  `max_events`, SkyTruth `limit`, or the crop margin `pad_deg` of ERA5,
+  ARCO-ERA5, ECMWF and GFS) no longer reuses a file cached for the previous
+  selection (#27), nor do ECMWF Latest's shared pieces. Output names gain a `{selection_hash}` placeholder, part of the
   default `filename_pattern` and of every bundled catalog pattern; GFW's
   `{cap_suffix}` placeholder is replaced by it. **Output file names change**, so
   existing caches are downloaded again once; locate files through `Result.files`

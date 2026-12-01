@@ -88,3 +88,12 @@ def test_selection_hash_changes_with_variables_and_depth():
     assert base == selection_hash(source_selection(_source(variables=["thetao"], depth=[0, 10])))
     assert base != selection_hash(source_selection(_source(variables=["so"], depth=[0, 10])))
     assert base != selection_hash(source_selection(_source(variables=["thetao"], depth=[0, 50])))
+
+
+def test_padded_gridded_sources_include_the_crop_margin_in_their_selection():
+    def era5(**fields):
+        config = parse_config({"sources": {"era5": {"kind": "era5", "variables": ["2m_temperature"], **fields}}})
+        return source_selection(config.sources["era5"])
+
+    assert era5(pad_deg=0.5) == {"pad_deg": 0.5, "variables": ["2m_temperature"]}
+    assert selection_hash(era5(pad_deg=0.5)) != selection_hash(era5(pad_deg=1.0))

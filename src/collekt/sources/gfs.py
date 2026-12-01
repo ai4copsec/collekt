@@ -425,5 +425,7 @@ register_adapter(
         plan=plan_gfs,
         diagnose=diagnose,
         known_raw_keys=frozenset({"base_url", "cycles", "pad_deg", "resolution", "stream"}),
+        # `pad_deg` widens the crop around the region, so it changes what a file holds.
+        selection_keys=frozenset({"variables", "pad_deg"}),
     )
 )

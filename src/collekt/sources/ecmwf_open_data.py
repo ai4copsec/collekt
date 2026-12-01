@@ -476,5 +476,7 @@ register_adapter(
         known_raw_keys=frozenset(
             {"model", "resol", "pad_deg", "source", "time", "steps", "step", "type", "levtype", "stream"}
         ),
+        # `pad_deg` widens the crop around the region, so it changes what a file holds.
+        selection_keys=frozenset({"variables", "pad_deg"}),
     )
 )

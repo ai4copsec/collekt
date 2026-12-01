@@ -102,8 +102,9 @@ key. It is made of:
   dates and `{bbox_hash}`, a hash of the region's bounding box;
 - the file name (each source's `filename_pattern`): the day and `{bbox_hash}`,
   plus `{selection_hash}`, a hash of the source's selection: its `variables` and
-  `depth`, GFW's `datasets` and `max_events`, SkyTruth's `limit`. The order in which
-  variables are listed does not matter.
+  `depth`, the crop margin `pad_deg` of ERA5, ARCO-ERA5, ECMWF and GFS, GFW's
+  `datasets` and `max_events`, SkyTruth's `limit`. The order in which variables
+  are listed does not matter. ECMWF Latest's shared pieces are keyed the same way.
 
 Changing the selection therefore writes a new file next to the old one instead of
 reusing it. A custom `filename_pattern` without `{selection_hash}` loses this
