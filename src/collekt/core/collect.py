@@ -124,8 +124,6 @@ def run_collection(
     result_tuple = tuple(results) if dry_run else with_inspection(tuple(results))
     summary = summarize(result_tuple)
     manifest_path = request_dir / cfg.output.manifest_name
-    if not dry_run and cfg.output.file_metadata:
-        write_file_metadata(request=request, config=cfg, results=result_tuple)
     if not dry_run:
         write_manifest(
             request=request,
@@ -135,6 +133,8 @@ def run_collection(
             results=result_tuple,
             summary=summary,
         )
+    if not dry_run and cfg.output.file_metadata:
+        write_file_metadata(request=request, config=cfg, results=result_tuple)
     files = tuple(result.path for result in result_tuple if result.path is not None)
     effective_strict = cfg.cache.strict if strict is None else strict
     if effective_strict and summary.has_warnings:

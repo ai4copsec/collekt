@@ -25,14 +25,17 @@ def _as_bool(value: Any, default: bool = False) -> bool:
 class OutputConfig:
     """Output directory and naming configuration.
 
-    `file_metadata` writes a ``<file>.json`` next to every downloaded file,
-    recording its selection, request and provenance (who, where, when).
+    `file_metadata` writes a ``<file>.json`` next to every output file,
+    recording its selection, request and provenance. `file_metadata_identity`
+    also records the login and host name that downloaded it; it is off by
+    default because the record travels with exports.
     """
 
     root: Path = Path("data/collections")
     request_pattern: str = "{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}"
     manifest_name: str = "manifest.json"
     file_metadata: bool = True
+    file_metadata_identity: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,6 +138,7 @@ def _parse_output(raw: Mapping[str, Any] | None) -> OutputConfig:
         request_pattern=str(d.get("request_pattern", "{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}")),
         manifest_name=str(d.get("manifest_name", "manifest.json")),
         file_metadata=_as_bool(d.get("file_metadata"), True),
+        file_metadata_identity=_as_bool(d.get("file_metadata_identity"), False),
     )
 
 

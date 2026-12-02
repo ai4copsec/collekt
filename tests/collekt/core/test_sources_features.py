@@ -356,6 +356,20 @@ def test_gfw_selection_changes_the_output_path():
     assert _path(limit=10) == base
 
 
+def test_gfw_deprecated_cap_suffix_placeholder_still_formats():
+    # A custom pattern written before {selection_hash} keeps working instead of failing every run.
+    request = Request(region=Region.from_bbox((-6, 20, 35, 45)), start="2026-08-01", end="2026-08-07")
+    old_pattern = {"filename_pattern": "gfw_{start:%Y%m%d}_{bbox_hash}{cap_suffix}.parquet"}
+
+    def _name(**fields):
+        return gfw._output_path(
+            request, _cfg(Path("/tmp"), gfw=GFW | old_pattern | fields).sources["gfw"], Path("/tmp")
+        ).name
+
+    assert _name() == f"gfw_20260801_{bbox_hash_of(request.region)}.parquet"
+    assert _name(max_events=50) == f"gfw_20260801_{bbox_hash_of(request.region)}_max50.parquet"
+
+
 def test_gfw_query_window_end_date_is_exclusive_adjusted():
     # GFW's end_date is exclusive - the request's own end day must still be included.
     request = Request(region=Region.from_bbox((-6, 20, 35, 45)), start="2026-08-01", end="2026-08-07")

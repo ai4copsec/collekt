@@ -152,6 +152,9 @@ def _output_path(request: Request, source: SourceConfig, request_dir: Path) -> P
     # would otherwise collide on the same bbox_hash-keyed output path, and should_reuse_cache
     # would silently serve one polygon's events for the other's request.
     values["geometry_hash"] = _geometry_hash(request.region)
+    # Deprecated: `max_events` is now part of {selection_hash}. Kept so a custom pattern written
+    # before it still formats instead of failing on an unknown placeholder.
+    values["cap_suffix"] = _cap_suffix(source)
     return request_dir / source.path / format_pattern(source.filename_pattern, values)
 
 
@@ -160,6 +163,12 @@ def _geometry_hash(region: Region) -> str:
     if not region.geometry:
         return ""
     return "_" + hashlib.sha1(region.geometry.encode("utf-8")).hexdigest()[:8]
+
+
+def _cap_suffix(source: SourceConfig) -> str:
+    """Deprecated `{cap_suffix}`: `_max<N>` for a `max_events` cap, or `""` when uncapped."""
+    cap = _max_events(source)
+    return "" if cap is None else f"_max{cap}"
 
 
 def _query_window(request: Request) -> tuple[str, str]:
@@ -649,8 +658,10 @@ register_adapter(
         plan=plan_gfw,
         diagnose=diagnose,
         known_raw_keys=frozenset({"datasets", "limit", "max_events"}),
-        # `max_events` changes how many events land in the file; `limit` is only the page size,
-        # and paging to exhaustion makes the contents identical either way.
-        selection_keys=frozenset({"datasets", "max_events"}),
+        # `limit` is only the page size: paging to exhaustion makes the contents identical either
+        # way. `max_events` changes how many events land in the file, so it stays in the selection.
+        neutral_raw_keys=frozenset({"limit"}),
+        # `max_events: 0` (or negative) and no `max_events` both mean "collect everything".
+        parse_selection=lambda source: {"max_events": _max_events(source)},
     )
 )

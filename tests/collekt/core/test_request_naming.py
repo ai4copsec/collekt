@@ -5,10 +5,11 @@ from datetime import UTC, datetime
 
 import pytest
 
+import collekt  # noqa: F401 - registers every bundled adapter
 from collekt.core.config.schema import parse_config
 from collekt.core.naming import PatternError, bbox_hash, format_pattern, pattern_values, selection_hash
 from collekt.core.request import Region, Request
-from collekt.sources.base import source_selection
+from collekt.sources.base import get_adapter, registered_kinds, source_selection
 
 
 def test_region_from_description_tuple():
@@ -97,3 +98,34 @@ def test_padded_gridded_sources_include_the_crop_margin_in_their_selection():
 
     assert era5(pad_deg=0.5) == {"pad_deg": 0.5, "variables": ["2m_temperature"]}
     assert selection_hash(era5(pad_deg=0.5)) != selection_hash(era5(pad_deg=1.0))
+
+
+def _selection(kind, **fields):
+    return source_selection(parse_config({"sources": {"s": {"kind": kind, **fields}}}).sources["s"])
+
+
+def test_every_known_setting_is_in_the_selection_unless_neutral():
+    # #27: overriding GFS `resolution` must not reuse the file cached at the other resolution.
+    base = _selection("gfs", variables=["TMP"], resolution="0p25")
+    assert selection_hash(base) != selection_hash(_selection("gfs", variables=["TMP"], resolution="0p50"))
+    assert base == _selection("gfs", variables=["TMP"], resolution="0p25", base_url="https://mirror.example")
+    assert _selection("geonorge", type_names=["app:B", "app:A"]) == {"type_names": ["app:A", "app:B"]}
+
+
+def test_selection_keeps_the_order_of_ordered_lists():
+    assert _selection("local", region_columns=["lat", "lon"]) != _selection("local", region_columns=["lon", "lat"])
+
+
+def test_neutral_raw_keys_are_known_raw_keys():
+    for kind in registered_kinds():
+        adapter = get_adapter(kind)
+        assert adapter.neutral_raw_keys <= adapter.known_raw_keys, kind
+
+
+def test_selection_hash_ignores_how_a_setting_is_written():
+    def hashed(kind, **fields):
+        return selection_hash(_selection(kind, variables=["v"], **fields))
+
+    assert hashed("era5", pad_deg=1) == hashed("era5", pad_deg=1.0)
+    assert hashed("gfw", max_events=0) == hashed("gfw")
+    assert hashed("gfw", max_events="50") == hashed("gfw", max_events=50) != hashed("gfw")

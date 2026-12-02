@@ -302,7 +302,9 @@ is a larger extension and is not configured this way.
 A dataset's `filename_pattern` names its output files with `str.format`
 placeholders: `{source}`, `{dataset_id}`, `{date}`, `{start}`, `{end}`,
 `{west}`/`{east}`/`{south}`/`{north}`, `{bbox_hash}` (the region) and
-`{selection_hash}` (the selected variables, depth, ...). The default is
+`{selection_hash}` (the selected variables, depth, and other provider settings).
+GFW also offers `{geometry_hash}` and the deprecated `{cap_suffix}`, now covered
+by `{selection_hash}`. The default is
 `{source}_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.nc`. Keep `{selection_hash}`
 in a custom pattern: without it, changing the selection reuses files built for
 the previous one (see [cache keys](batching.qmd#cache-failures-and-metadata)).

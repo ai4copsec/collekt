@@ -309,7 +309,8 @@ register_adapter(
         fetch=fetch_skytruth,
         plan=plan_skytruth,
         known_raw_keys=frozenset({"limit", "api_url"}),
-        # `limit` caps how many slicks the API returns, so it changes the file's contents.
-        selection_keys=frozenset({"limit"}),
+        # `api_url` only picks the server. `limit` caps how many slicks the API returns, so it
+        # changes the file's contents and stays in the selection.
+        neutral_raw_keys=frozenset({"api_url"}),
     )
 )

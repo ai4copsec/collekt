@@ -7,21 +7,33 @@ under `[main]`; `just bump` copies them under the new version.
 
 ### Added
 
-- every downloaded file gets a `<file>.json` companion recording its selection,
-  request, collekt version, and who downloaded it, where and when. Set
-  `output.file_metadata: false` to turn it off.
+- every output file gets a `<file>.json` companion recording its selection,
+  request, collekt version, and when it was downloaded. The login and host name
+  are only recorded with `output.file_metadata_identity: true`, since the file
+  travels with exports. A reused file without one gets a record marked
+  `reconstructed`. It is written after the manifest, and a failed write is only
+  a warning. Set `output.file_metadata: false` to turn it off.
 
 ### Fixed
 
-- changing a dataset's selection (`variables`, CMEMS `depth`, GFW `datasets` /
-  `max_events`, SkyTruth `limit`, or the crop margin `pad_deg` of ERA5,
-  ARCO-ERA5, ECMWF and GFS) no longer reuses a file cached for the previous
-  selection (#27), nor do ECMWF Latest's shared pieces. Output names gain a `{selection_hash}` placeholder, part of the
-  default `filename_pattern` and of every bundled catalog pattern; GFW's
-  `{cap_suffix}` placeholder is replaced by it. **Output file names change**, so
-  existing caches are downloaded again once; locate files through `Result.files`
-  or the manifest rather than by name. `collekt doctor` warns about a custom
-  `filename_pattern` without `{selection_hash}`.
+- changing a dataset's selection (`variables` or any provider setting its
+  adapter reads, e.g. CMEMS `depth`, GFS `resolution`, ECMWF `resol`, GFW
+  `max_events`, Geonorge `type_names`, `pad_deg`) no longer reuses a file cached
+  for the previous selection (#27), nor do ECMWF Latest's shared pieces. Only
+  settings that cannot change a file's contents (download mirrors, GFW's page
+  size `limit`) are left out; an adapter lists them in the new
+  `SourceAdapter.neutral_raw_keys`. Values are normalised before hashing
+  (`pad_deg: 1` and `1.0`, GFW `max_events: 0` and no cap give one hash).
+  Output names gain a `{selection_hash}`
+  placeholder, part of the default `filename_pattern` and of every bundled
+  catalog pattern. **Output file names change**, so existing caches are
+  downloaded again once; locate files through `Result.files` or the manifest
+  rather than by name. `collekt doctor` warns about a custom `filename_pattern`
+  without `{selection_hash}`.
+- GFW's `{cap_suffix}` placeholder is deprecated and dropped from the bundled
+  pattern, since `max_events` is now part of `{selection_hash}`. It still
+  formats, so a custom pattern using it keeps working, but `collekt doctor`
+  warns until `{selection_hash}` is added.
 
 ## [0.3.1] - 2026-12-01
 
