@@ -5,6 +5,7 @@ not depend on any concrete provider (those arrive in phase 3).
 """
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from jsonschema import Draft202012Validator
 
 from collekt import Fetcher
 from collekt.core.config import get_config
+from collekt.core.naming import selection_hash
 from collekt.core.request import Region, Request
 from collekt.sources.base import (
     SourceAdapter,
@@ -212,3 +214,81 @@ def test_fetcher_exports_directory_and_zip(tmp_path):
         names = set(zip_file.namelist())
     assert "manifest.json" in names
     assert any(name.endswith(".dat") for name in names)
+    assert any(name.endswith(".dat.json") for name in names)
+
+
+def test_download_writes_file_metadata_next_to_each_file(tmp_path):
+    result = Fetcher(_request(), config=_config(tmp_path, variables=["v", "u"])).download()
+
+    metadata = json.loads(Path(f"{result.files[0]}.json").read_text(encoding="utf-8"))
+    assert metadata["file_metadata_schema_version"] == "0.1"
+    assert metadata["kind"] == FAKE_KIND
+    assert metadata["selection"] == {"variables": ["u", "v"]}
+    assert metadata["selection_hash"] == selection_hash({"variables": ["u", "v"]})
+    assert metadata["request"]["start"].startswith("2026-06-25")
+    assert metadata["file"]["path"] == result.files[0].name
+    assert metadata["file"]["status"] == "downloaded"
+    assert metadata["created"] is not None
+    assert metadata["reconstructed"] is False
+    assert metadata["user"] is None and metadata["host"] is None
+    assert "collekt_version" in metadata
+
+
+def test_reused_file_keeps_the_metadata_of_its_download(tmp_path):
+    first = Fetcher(_request(), config=_config(tmp_path)).download()
+    written = Path(f"{first.files[0]}.json").read_text(encoding="utf-8")
+
+    second = Fetcher(_request(), config=_config(tmp_path)).download()
+
+    assert second.summary.reused == 1
+    assert Path(f"{second.files[0]}.json").read_text(encoding="utf-8") == written
+
+
+def _config_with_output(tmp_path, **output):
+    source = {"kind": FAKE_KIND, "enabled": True, "path": "fake", "filename_pattern": "{source}.dat"}
+    return get_config(
+        overrides={"source_catalogs": [], "output": {"root": str(tmp_path), **output}, "sources": {"s": source}}
+    )
+
+
+def test_file_metadata_can_be_disabled(tmp_path):
+    result = Fetcher(_request(), config=_config_with_output(tmp_path, file_metadata=False)).download()
+
+    assert result.summary.downloaded == 1
+    assert not Path(f"{result.files[0]}.json").exists()
+
+
+def test_file_metadata_records_user_and_host_only_when_enabled(tmp_path):
+    result = Fetcher(_request(), config=_config_with_output(tmp_path, file_metadata_identity=True)).download()
+
+    metadata = json.loads(Path(f"{result.files[0]}.json").read_text(encoding="utf-8"))
+    assert metadata["host"]
+    assert "user" in metadata
+
+
+def test_reused_file_without_metadata_gets_a_reconstructed_record(tmp_path):
+    Fetcher(_request(), config=_config_with_output(tmp_path, file_metadata=False)).download()
+
+    result = Fetcher(_request(), config=_config_with_output(tmp_path, file_metadata_identity=True)).download()
+
+    assert result.summary.reused == 1
+    metadata = json.loads(Path(f"{result.files[0]}.json").read_text(encoding="utf-8"))
+    assert metadata["reconstructed"] is True
+    assert metadata["created"] is None and metadata["user"] is None and metadata["host"] is None
+    assert metadata["file"]["status"] == "reused"
+
+
+def test_failed_file_metadata_write_warns_and_keeps_the_manifest(tmp_path, monkeypatch):
+    @contextmanager
+    def disk_full(path):
+        raise OSError("No space left on device")
+        yield path
+
+    monkeypatch.setattr("collekt.core.manifest.staged_output", disk_full)
+
+    with pytest.warns(UserWarning, match="could not write file metadata"):
+        result = Fetcher(_request(), config=_config(tmp_path)).download()
+
+    assert result.summary.downloaded == 1
+    assert result.manifest_path.is_file()
+    assert not Path(f"{result.files[0]}.json").exists()

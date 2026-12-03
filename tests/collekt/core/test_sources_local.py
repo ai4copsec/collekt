@@ -50,7 +50,7 @@ def _config(tmp_path, archive_root, **override):
         "kind": "local",
         "enabled": True,
         "path": "local/ais",
-        "filename_pattern": "ais_{dataset_id}_{date:%Y%m%d}_{bbox_hash}.parquet",
+        "filename_pattern": "ais_{dataset_id}_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.parquet",
         "dataset_id": "ais-test-archive",
         "archive_root": str(archive_root),
         "layout": "time:timestamp+daily:%Y-%m-%d",
@@ -228,7 +228,7 @@ def _glob_config(tmp_path, archive_root, **override):
         "kind": "local",
         "enabled": True,
         "path": "local/ais",
-        "filename_pattern": "ais_{dataset_id}_{date:%Y%m%d}_{bbox_hash}.parquet",
+        "filename_pattern": "ais_{dataset_id}_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.parquet",
         "dataset_id": "ais-test-archive",
         "archive_root": str(archive_root),
         "file_pattern": "*.parquet",
@@ -432,6 +432,22 @@ def test_local_selects_only_the_requested_variables(tmp_path):
     rows = polars.read_parquet(result.files[0])
     assert rows.columns == ["mmsi", "lat", "lon"]
     assert rows.height == 2
+
+
+def test_local_changed_variables_never_reuse_the_previous_file(tmp_path):
+    # Issue #27: a file built for one column selection must not serve another.
+    import polars
+
+    archive = tmp_path / "archive"
+    _write_archive(archive)
+    first = Fetcher(_request(), config=_config(tmp_path, archive, variables=["mmsi", "lat"])).download()
+
+    second = Fetcher(_request(), config=_config(tmp_path, archive, variables=["mmsi", "lon"])).download()
+
+    assert second.summary.downloaded == 1
+    assert second.files[0] != first.files[0]
+    assert polars.read_parquet(second.files[0]).columns == ["mmsi", "lon"]
+    assert polars.read_parquet(first.files[0]).columns == ["mmsi", "lat"]
 
 
 def test_local_glob_selects_only_the_requested_variables(tmp_path):

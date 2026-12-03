@@ -19,8 +19,10 @@ import requests
 from collekt import Fetcher
 from collekt.core.config import get_config
 from collekt.core.naming import bbox_hash as bbox_hash_of
+from collekt.core.naming import selection_hash
 from collekt.core.request import Region, Request
 from collekt.sources import copernicus_dataspace, gfw, hozint, skytruth
+from collekt.sources.base import source_selection
 
 
 def _cfg(tmp_path, **sources):
@@ -263,7 +265,7 @@ GFW = {
     "kind": "gfw",
     "enabled": True,
     "path": "gfw",
-    "filename_pattern": "gfw_{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}{geometry_hash}{cap_suffix}.parquet",
+    "filename_pattern": "gfw_{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}{geometry_hash}_{selection_hash}.parquet",
     "datasets": ["public-global-fishing-events:latest"],
     "limit": 1000,
 }
@@ -331,27 +333,41 @@ def test_gfw_output_path_differs_for_same_bbox_different_geometry(tmp_path):
     path_bbox, path_a, path_b = _path(bbox_only), _path(polygon_a), _path(polygon_b)
     assert len({path_bbox, path_a, path_b}) == 3
 
-    # A plain bbox request's filename carries no geometry-hash suffix at all: bbox_hash is
-    # immediately followed by the extension, not an extra "_<hash>" segment.
+    # A plain bbox request's filename carries no geometry-hash segment at all: bbox_hash is
+    # immediately followed by the selection hash, not an extra "_<hash>" segment.
     bbox_hash = bbox_hash_of(bbox_only)
-    assert path_bbox.name == f"gfw_20260801_20260807_{bbox_hash}.parquet"
+    selection = selection_hash(source_selection(source))
+    assert path_bbox.name == f"gfw_20260801_20260807_{bbox_hash}_{selection}.parquet"
     assert path_a.name.startswith(f"gfw_20260801_20260807_{bbox_hash}_")
-    assert path_b.name.startswith(f"gfw_20260801_20260807_{bbox_hash}_")
+    assert path_a.name != path_bbox.name
 
 
-def test_gfw_cap_changes_the_output_path():
-    # A capped and an uncapped run of the same request hold different events; sharing a cache
-    # path would keep serving the truncated file after the cap is lifted.
+def test_gfw_selection_changes_the_output_path():
+    # A capped and an uncapped run, or runs over other datasets, hold different events; sharing a
+    # cache path would keep serving the old file. The page size `limit` does not change the events.
     request = Request(region=Region.from_bbox((-6, 20, 35, 45)), start="2026-08-01", end="2026-08-07")
-    uncapped = _cfg(Path("/tmp"), gfw=GFW).sources["gfw"]
-    capped = _cfg(Path("/tmp"), gfw={**GFW, "max_events": 50}).sources["gfw"]
 
-    uncapped_path = gfw._output_path(request, uncapped, Path("/tmp"))
-    capped_path = gfw._output_path(request, capped, Path("/tmp"))
+    def _path(**fields):
+        return gfw._output_path(request, _cfg(Path("/tmp"), gfw=GFW | fields).sources["gfw"], Path("/tmp"))
 
-    assert uncapped_path != capped_path
-    assert uncapped_path.name.endswith("_maxevents.parquet") is False
-    assert capped_path.name.endswith("_max50.parquet")
+    base = _path()
+    assert _path(max_events=50) != base
+    assert _path(datasets=["public-global-port-visits-events:latest"]) != base
+    assert _path(limit=10) == base
+
+
+def test_gfw_deprecated_cap_suffix_placeholder_still_formats():
+    # A custom pattern written before {selection_hash} keeps working instead of failing every run.
+    request = Request(region=Region.from_bbox((-6, 20, 35, 45)), start="2026-08-01", end="2026-08-07")
+    old_pattern = {"filename_pattern": "gfw_{start:%Y%m%d}_{bbox_hash}{cap_suffix}.parquet"}
+
+    def _name(**fields):
+        return gfw._output_path(
+            request, _cfg(Path("/tmp"), gfw=GFW | old_pattern | fields).sources["gfw"], Path("/tmp")
+        ).name
+
+    assert _name() == f"gfw_20260801_{bbox_hash_of(request.region)}.parquet"
+    assert _name(max_events=50) == f"gfw_20260801_{bbox_hash_of(request.region)}_max50.parquet"
 
 
 def test_gfw_query_window_end_date_is_exclusive_adjusted():

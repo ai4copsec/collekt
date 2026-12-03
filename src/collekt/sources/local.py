@@ -45,6 +45,7 @@ from collekt.sources.base import (
     null_progress,
     register_adapter,
     should_reuse_cache,
+    source_selection,
 )
 from collekt.sources.batching.common import batch_details, daily_groups, daily_output_errors, failed, staged_output
 from collekt.sources.planning import plan_source, static_source_coverage
@@ -192,6 +193,7 @@ def fetch_local(
             region=request.region,
             start=request.start_datetime,
             end=request.end_datetime,
+            selection=source_selection(source),
             day=day,
         )
         output_path = out_dir / format_pattern(source.filename_pattern, values)

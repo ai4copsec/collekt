@@ -24,7 +24,7 @@ sources:
   marine_cadastre_ais: &marine_cadastre
     kind: file_archive
     path: "ais/marine_cadastre"
-    filename_pattern: "marine_cadastre_{date:%Y%m%d}_{bbox_hash}.parquet"
+    filename_pattern: "marine_cadastre_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.parquet"
     dataset_id: "marine-cadastre-ais"
     # Relative: resolved under $COLLEKT_ARCHIVE_ROOT (default ~/.cache/collekt/archive).
     archive_root: "marine_cadastre_points"
@@ -55,7 +55,7 @@ sources:
   marine_cadastre_ais_west:
     <<: *marine_cadastre
     path: "ais/marine_cadastre_west"
-    filename_pattern: "marine_cadastre_west_{date:%Y%m%d}_{bbox_hash}.parquet"
+    filename_pattern: "marine_cadastre_west_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.parquet"
     # U.S. EEZ west of the antimeridian: the western Aleutians (Alaska 8463) and the
     # far end of the Hawaiian chain (Hawaii 8453), bounds from the Marine Regions
     # geometries. A merge key replaces the whole block, so the start is repeated.

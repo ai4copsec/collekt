@@ -21,7 +21,7 @@ def _config(tmp_path, **override):
         "kind": "eodyn",
         "enabled": True,
         "path": "eodyn/osmose",
-        "filename_pattern": "osmose_{dataset_id}_{date:%Y%m%d}_{bbox_hash}.nc",
+        "filename_pattern": "osmose_{dataset_id}_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.nc",
         "dataset_id": "EODYN-OS-VELOCITY-L4",
         "oda_dataset": ODA_DATASET,
         "coverage": {"west": -6.0, "east": 20.0, "south": 35.0, "north": 45.0, "start": "2026-11-20"},
@@ -174,6 +174,24 @@ def test_eodyn_reuses_cached_days_without_contacting_oda(tmp_path, fake_oda):
 
     assert result.results[0].status == SourceStatus.REUSED
     assert documents.queries == []
+
+
+def test_eodyn_changed_variables_never_reuse_the_previous_file(tmp_path, fake_oda):
+    # Issue #27: a file built for one variable selection must not serve another.
+    fake_oda([_at(21, 0)])
+    first = Fetcher(_request(), config=_config(tmp_path, variables=["totalewct", "totalnsct"])).download()
+
+    second = Fetcher(_request(), config=_config(tmp_path, variables=["totalewct", "ci"])).download()
+
+    assert second.results[0].status == SourceStatus.DOWNLOADED
+    assert second.files[0] != first.files[0]
+    with xr.open_dataset(second.files[0]) as ds:
+        assert sorted(ds.data_vars) == ["ci", "totalewct"]
+    with xr.open_dataset(first.files[0]) as ds:
+        assert sorted(ds.data_vars) == ["totalewct", "totalnsct"]
+    # The same selection, listed in another order, is still served from the cache.
+    again = Fetcher(_request(), config=_config(tmp_path, variables=["ci", "totalewct"])).download()
+    assert again.results[0].status == SourceStatus.REUSED
 
 
 def test_eodyn_plan_reads_coverage_from_oda(tmp_path, fake_oda):

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import string
+from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,20 @@ def bbox_hash(region: Region) -> str:
     """Return a stable short hash for a region."""
     text = f"{region.west:.6f},{region.east:.6f},{region.south:.6f},{region.north:.6f}"
     return hashlib.sha1(text.encode("ascii")).hexdigest()[:8]
+
+
+def selection_hash(selection: Mapping[str, Any]) -> str:
+    """Return a stable short hash of a source selection (variables, depth, ...).
+
+    Args:
+        selection: The selected values, as returned by
+            `collekt.sources.base.source_selection`.
+
+    Returns:
+        The first 8 hex digits of the SHA-1 of the selection's canonical JSON.
+    """
+    text = json.dumps(selection, sort_keys=True, default=str)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
 
 
 def format_pattern(pattern: str, values: dict[str, Any]) -> str:
@@ -40,9 +56,14 @@ def pattern_values(
     region: Region,
     start: datetime,
     end: datetime,
+    selection: Mapping[str, Any],
     day: date | None = None,
 ) -> dict[str, Any]:
-    """Return the standard placeholder mapping for output patterns."""
+    """Return the standard placeholder mapping for output patterns.
+
+    `selection` is hashed into ``{selection_hash}``, so files of the same day and
+    region built for different variables or depths get different names.
+    """
     return {
         "source": source,
         "dataset_id": dataset_id or source,
@@ -50,6 +71,7 @@ def pattern_values(
         "start": start,
         "end": end,
         "bbox_hash": bbox_hash(region),
+        "selection_hash": selection_hash(selection),
         "west": region.west,
         "east": region.east,
         "south": region.south,

@@ -14,7 +14,7 @@ sources:
   gfs_analysis:
     kind: gfs
     path: "gfs/analysis"
-    filename_pattern: "gfs_analysis_{date:%Y%m%d}_{bbox_hash}.nc"
+    filename_pattern: "gfs_analysis_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.nc"
     dataset_id: "gfs-analysis"
     # Four analysis cycles a day (00/06/12/18 UTC). This is GFS's native
     # analysis cadence and a hard ceiling — there is nothing finer. Downstream

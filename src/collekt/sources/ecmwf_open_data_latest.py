@@ -9,8 +9,9 @@ freshest run available when the request is made.
 
 Caching works in two layers:
 
-- **pieces**: one cropped NetCDF per run, lead time and region, kept under
-  ``<output.root>/<path>/pieces/`` and shared by every request. A run's lead
+- **pieces**: one cropped NetCDF per run, lead time, region and selection
+  (variables, ``pad_deg``), kept under ``<output.root>/<path>/pieces/`` and
+  shared by every request. A run's lead
   time never changes, so a rolling window (e.g. the last 72 hours) downloads
   only the pieces earlier requests did not.
 - **day files**: one NetCDF per request day in the request directory, built from
@@ -42,7 +43,7 @@ from collekt.core.availability import (
     static_coverage,
 )
 from collekt.core.config import Config, SourceConfig
-from collekt.core.naming import bbox_hash
+from collekt.core.naming import bbox_hash, selection_hash
 from collekt.core.request import Request, format_sampling_minutes, parse_sampling
 from collekt.core.temporal import SamplingPlan
 from collekt.sources.base import (
@@ -53,6 +54,7 @@ from collekt.sources.base import (
     null_progress,
     register_adapter,
     should_reuse_cache,
+    source_selection,
 )
 from collekt.sources.batching.common import staged_output
 from collekt.sources.ecmwf_open_data import (
@@ -190,8 +192,9 @@ def _day_path(request: Request, source: SourceConfig, request_dir: Path, day: da
 
 
 def _piece_path(request: Request, source: SourceConfig, config: Config, slot: _Slot) -> Path:
-    """Return the shared cache path of one run's lead time over the request region."""
-    name = f"{slot.run:%Y%m%d%H}_{slot.step:03d}h_{bbox_hash(request.region)}.nc"
+    """Return the shared cache path of one run's lead time over the request region and selection."""
+    selection = selection_hash(source_selection(source))
+    name = f"{slot.run:%Y%m%d%H}_{slot.step:03d}h_{bbox_hash(request.region)}_{selection}.nc"
     return Path(config.output.root) / source.path / "pieces" / name
 
 
@@ -421,5 +424,7 @@ register_adapter(
         plan=plan_ecmwf_open_data_latest,
         # No diagnose hook: the `ecmwf_open_data` adapter already checks the same packages.
         known_raw_keys=frozenset({"model", "resol", "pad_deg", "source", "type", "levtype", "stream"}),
+        # `source` only picks the download mirror (ECMWF, AWS, Azure); the files are the same.
+        neutral_raw_keys=frozenset({"source"}),
     )
 )

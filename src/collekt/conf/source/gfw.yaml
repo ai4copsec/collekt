@@ -16,9 +16,9 @@ sources:
     # {geometry_hash} is "" for a plain bbox request, or an underscore-prefixed hash of the
     # precise polygon when Region.geometry is set - without it, two different polygons sharing a
     # bounding box would collide on the same cache path (see gfw.py's _geometry_hash).
-    # {cap_suffix} is "" for an uncapped query, or "_max<N>" when max_events is set - a capped
-    # and an uncapped run of the same request hold different events and must not share a path.
-    filename_pattern: "gfw_{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}{geometry_hash}{cap_suffix}.parquet"
+    # {selection_hash} covers `datasets` and `max_events`: a capped and an uncapped run of the
+    # same request hold different events and must not share a path.
+    filename_pattern: "gfw_{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}{geometry_hash}_{selection_hash}.parquet"
     datasets:
       - "public-global-fishing-events:latest"
       - "public-global-port-visits-events:latest"

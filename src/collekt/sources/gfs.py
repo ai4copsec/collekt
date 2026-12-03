@@ -52,6 +52,7 @@ from collekt.sources.base import (
     null_progress,
     register_adapter,
     should_reuse_cache,
+    source_selection,
 )
 from collekt.sources.batching.common import daily_output_errors
 from collekt.sources.batching.files import run_file_batch
@@ -291,6 +292,7 @@ def fetch_gfs(
             region=request.region,
             start=request.start_datetime,
             end=request.end_datetime,
+            selection=source_selection(source),
             day=day,
         )
         output_path = out_dir / format_pattern(source.filename_pattern, values)
@@ -423,5 +425,7 @@ register_adapter(
         plan=plan_gfs,
         diagnose=diagnose,
         known_raw_keys=frozenset({"base_url", "cycles", "pad_deg", "resolution", "stream"}),
+        # `base_url` only picks the server; the files it serves are the same.
+        neutral_raw_keys=frozenset({"base_url"}),
     )
 )

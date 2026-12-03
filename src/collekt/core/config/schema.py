@@ -23,11 +23,19 @@ def _as_bool(value: Any, default: bool = False) -> bool:
 
 @dataclass(frozen=True)
 class OutputConfig:
-    """Output directory and naming configuration."""
+    """Output directory and naming configuration.
+
+    `file_metadata` writes a ``<file>.json`` next to every output file,
+    recording its selection, request and provenance. `file_metadata_identity`
+    also records the login and host name that downloaded it; it is off by
+    default because the record travels with exports.
+    """
 
     root: Path = Path("data/collections")
     request_pattern: str = "{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}"
     manifest_name: str = "manifest.json"
+    file_metadata: bool = True
+    file_metadata_identity: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,7 +78,7 @@ class SourceConfig:
     kind: str
     enabled: bool = True
     path: Path = Path(".")
-    filename_pattern: str = "{source}_{date:%Y%m%d}_{bbox_hash}.nc"
+    filename_pattern: str = "{source}_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.nc"
     available_variables: tuple[str, ...] = ()
     variables: tuple[str, ...] = ()
     has_depth: bool = False
@@ -129,6 +137,8 @@ def _parse_output(raw: Mapping[str, Any] | None) -> OutputConfig:
         root=Path(str(d.get("root", "data/collections"))).expanduser(),
         request_pattern=str(d.get("request_pattern", "{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}")),
         manifest_name=str(d.get("manifest_name", "manifest.json")),
+        file_metadata=_as_bool(d.get("file_metadata"), True),
+        file_metadata_identity=_as_bool(d.get("file_metadata_identity"), False),
     )
 
 
@@ -159,7 +169,7 @@ def _parse_source(name: str, raw: Mapping[str, Any]) -> SourceConfig:
         kind=str(d.get("kind", name)),
         enabled=_as_bool(d.get("enabled"), True),
         path=Path(str(d.get("path", "."))),
-        filename_pattern=str(d.get("filename_pattern", f"{name}" + "_{date:%Y%m%d}_{bbox_hash}.nc")),
+        filename_pattern=str(d.get("filename_pattern", f"{name}" + "_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.nc")),
         available_variables=available_variables,
         variables=variables,
         has_depth=_as_bool(d.get("has_depth"), False),

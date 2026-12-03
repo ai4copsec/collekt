@@ -25,6 +25,7 @@ _PROBE_VALUES = {
     "start": datetime(2000, 1, 1, tzinfo=UTC),
     "end": datetime(2002, 1, 1, tzinfo=UTC),
     "bbox_hash": "00000000",
+    "selection_hash": "00000000",
     "west": 0.0,
     "east": 1.0,
     "south": 0.0,

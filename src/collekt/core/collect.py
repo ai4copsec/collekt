@@ -14,7 +14,7 @@ from dataclasses import replace
 
 from collekt.core.batching import validate_batch_days
 from collekt.core.config import Config, selection_error
-from collekt.core.manifest import with_inspection, write_manifest
+from collekt.core.manifest import with_inspection, write_file_metadata, write_manifest
 from collekt.core.naming import pattern_values, request_directory
 from collekt.core.reporting import summarize
 from collekt.core.request import Request
@@ -79,6 +79,7 @@ def run_collection(
         region=request.region,
         start=request.start_datetime,
         end=request.end_datetime,
+        selection={},
     )
     request_dir = request_directory(cfg.output.root, cfg.output.request_pattern, values)
     selected = list(_selected_sources(cfg))
@@ -132,6 +133,8 @@ def run_collection(
             results=result_tuple,
             summary=summary,
         )
+    if not dry_run and cfg.output.file_metadata:
+        write_file_metadata(request=request, config=cfg, results=result_tuple)
     files = tuple(result.path for result in result_tuple if result.path is not None)
     effective_strict = cfg.cache.strict if strict is None else strict
     if effective_strict and summary.has_warnings:

@@ -95,6 +95,29 @@ missing consecutive days are grouped. Changing `batch_days` does not invalidate
 completed daily files. As before, cache reuse assumes that files at their expected
 paths are complete; it is not a content-integrity check.
 
+A file is reused when one exists at its expected path, so the path is the cache
+key. It is made of:
+
+- the request directory (`output.request_pattern`): the request's start and end
+  dates and `{bbox_hash}`, a hash of the region's bounding box;
+- the file name (each source's `filename_pattern`): the day and `{bbox_hash}`,
+  plus `{selection_hash}`, a hash of the source's selection: its `variables` and
+  every provider setting its adapter reads (`depth`, `pad_deg`, GFS `resolution`,
+  ECMWF `resol`/`model`/`stream`/`steps`, GFW `datasets`/`max_events`, Geonorge
+  `type_names`, ...). The only settings left out are those that cannot change a
+  file's contents: the download mirror (GFS `base_url`, ECMWF `source`, SkyTruth
+  `api_url`) and GFW's page size `limit`. How a value is written does not matter:
+  the order in which variables, GFW datasets or Geonorge feature types are
+  listed, `pad_deg: 1` or `1.0`, GFW `max_events: 0` or no cap. An explicit
+  default and no value still give different hashes. ECMWF Latest's shared pieces
+  are keyed the same way.
+
+Changing the selection therefore writes a new file next to the old one instead of
+reusing it. A custom `filename_pattern` without `{selection_hash}` loses this
+guarantee; `collekt doctor` warns about it. File names are not a stable interface:
+locate files through `Result.files` or the [manifest](manifest.qmd), not by
+reconstructing their names.
+
 When a group covers a single day and therefore asks the provider for exactly
 that day's own request — every `inside`/`strict-inside` CMEMS day, and any day
 left alone by a cache gap or a boundary — the provider's file is published

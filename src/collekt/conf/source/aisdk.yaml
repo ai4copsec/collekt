@@ -16,7 +16,7 @@ sources:
   aisdk_ais:
     kind: file_archive
     path: "ais/aisdk"
-    filename_pattern: "aisdk_{date:%Y%m%d}_{bbox_hash}.parquet"
+    filename_pattern: "aisdk_{date:%Y%m%d}_{bbox_hash}_{selection_hash}.parquet"
     dataset_id: "aisdk"
     # Relative: resolved under $COLLEKT_ARCHIVE_ROOT (default ~/.cache/collekt/archive).
     archive_root: "aisdk"

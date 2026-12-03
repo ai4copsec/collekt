@@ -76,6 +76,18 @@ def test_run_doctor_does_not_flag_known_raw_keys():
     assert "source s config keys" not in {check.name for check in checks}
 
 
+def test_run_doctor_warns_when_the_selection_is_not_in_file_names():
+    # Without {selection_hash}, changing the variables would reuse the previous selection's files.
+    without = {"kind": "cmems", "variables": ["uo"], "filename_pattern": "{source}_{date:%Y%m%d}.nc"}
+    cfg = parse_config({"sources": {"s": without, "default": {"kind": "cmems", "variables": ["uo"]}}})
+    checks = run_doctor(config=cfg)
+
+    by_name = {check.name: check for check in checks}
+    assert by_name["source s filename_pattern"].status == "warn"
+    assert "variables" in by_name["source s filename_pattern"].message
+    assert "source default filename_pattern" not in by_name
+
+
 def test_run_doctor_online_flags_stale_available_variables(monkeypatch):
     cfg = parse_config(
         {"sources": {"s": {"kind": "cmems", "dataset_id": "glo", "available_variables": ["uo", "missing"]}}}

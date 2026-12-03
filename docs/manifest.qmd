@@ -35,6 +35,46 @@ skipped, and it is the contract downstream consumers rely on.
 - `warnings` holds skipped sources; `failures` holds failed ones. Both are
   non-blocking unless the run is `--strict`.
 
+## Per-file metadata
+
+Next to every output file, collekt writes `<file>.json` (e.g.
+`glorys_..._20230615_1a2b3c4d_5e6f7a8b.nc.json`), so a file can be traced
+without its collection's manifest:
+
+```json
+{
+  "file_metadata_schema_version": "0.1",
+  "collekt_version": "0.3.0",
+  "created": "2026-11-30T10:12:03.418211+00:00",
+  "reconstructed": false,
+  "user": null,
+  "host": null,
+  "kind": "cmems",
+  "selection": {"depth": [0, 10], "variables": ["uo", "vo"]},
+  "selection_hash": "5e6f7a8b",
+  "request": {"region": {...}, "start": "2023-06-15T00:00:00Z", ...},
+  "file": {"source": "cmems_glorys", "path": "glorys_..._5e6f7a8b.nc", "status": "downloaded", ...}
+}
+```
+
+`file` is the file's manifest entry, with its path relative to the JSON file.
+`created` is when the file was downloaded.
+
+- A reused file keeps the metadata of the run that downloaded it. A reused file
+  without one (cached before collekt wrote them, or while they were turned off)
+  gets a record with `"reconstructed": true`: its selection and request are
+  known, but not when or by whom it was downloaded, so `created`, `user` and
+  `host` are `null`.
+- `user` and `host` (the login and machine that downloaded the file) are only
+  recorded with `output.file_metadata_identity: true`. They are off by default
+  because the JSON files travel with directory and zip exports.
+- The JSON files are written after the manifest, and one that cannot be written
+  (disk full, read-only directory, ...) only raises a warning: it never fails a
+  run whose downloads succeeded.
+
+Set `output.file_metadata: false` (e.g. in a downstream `conf_dir`'s
+`default.yaml`) to stop writing them.
+
 ## Batch provenance
 
 With `batch_days` enabled, daily files can share a `details.batch` record.

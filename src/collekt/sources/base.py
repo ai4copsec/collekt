@@ -151,13 +151,21 @@ class SourceAdapter:
         known_raw_keys: Provider-specific keys this adapter reads from
             `SourceConfig.raw`. `collekt doctor` warns about any other key on a
             source of this kind, since a typo in one is otherwise silently
-            ignored (the adapter just falls back to its default).
+            ignored (the adapter just falls back to its default). Unless listed
+            in `neutral_raw_keys`, they are also part of the cache key.
         batch: Optional opt-in `BatchHandler`. It must preserve output
             semantics and use the same grouping for planning and execution.
         batch_check: Optional ``(source) -> list[str]`` hook returning the
             reasons this source cannot be batched. `run_collection` calls it
             before any download so a rejected configuration never leaves a
             half-finished collection behind.
+        neutral_raw_keys: The `known_raw_keys` that cannot change what an
+            output file holds (a download mirror, a page size). Every other
+            known key, plus `variables`, is part of `selection_keys`.
+        parse_selection: Optional ``(source) -> {key: value}`` hook returning
+            the parsed value of selection settings that can be written several
+            ways with one meaning (e.g. GFW `max_events: 0` and no cap at all).
+            `None` means "not set". Other keys are hashed as written.
     """
 
     kind: str
@@ -167,6 +175,18 @@ class SourceAdapter:
     known_raw_keys: frozenset[str] = frozenset()
     batch: BatchHandler | None = None
     batch_check: Callable[[SourceConfig], list[str]] | None = None
+    neutral_raw_keys: frozenset[str] = frozenset()
+    parse_selection: Callable[[SourceConfig], dict[str, Any]] | None = None
+
+    @property
+    def selection_keys(self) -> frozenset[str]:
+        """Settings hashed into the ``{selection_hash}`` filename placeholder.
+
+        These are `variables` and every known raw key not declared neutral, so a
+        new setting is part of the cache key unless it is deliberately excluded,
+        and a changed selection never reuses a file built for another one.
+        """
+        return frozenset({"variables"}) | (self.known_raw_keys - self.neutral_raw_keys)
 
 
 _ADAPTERS: dict[str, SourceAdapter] = {}
@@ -185,3 +205,52 @@ def get_adapter(kind: str) -> SourceAdapter | None:
 def registered_kinds() -> tuple[str, ...]:
     """Return the sorted names of all registered source kinds."""
     return tuple(sorted(_ADAPTERS))
+
+
+# Selection lists that name a set of things: their order does not change the data.
+_UNORDERED_KEYS = frozenset({"variables", "datasets", "type_names"})
+
+
+def source_selection(source: SourceConfig) -> dict[str, Any]:
+    """Return the selected values that change what a source's output files hold.
+
+    The keys are the adapter's `selection_keys`; unset or empty values are left
+    out, so adding a selection key later does not change existing hashes. Values
+    are normalised so one setting gives one hash however it is written: the
+    adapter's `parse_selection` values replace the raw ones, whole numbers are
+    integers (`pad_deg: 1` and `1.0` match), and lists of names whose order does
+    not change the data (variables, datasets, WFS feature types) are sorted;
+    other lists, such as `[lat, lon]` columns, keep their order.
+
+    Args:
+        source: Source-specific configuration.
+
+    Returns:
+        A JSON-serializable mapping of the selection, empty for an unknown kind.
+    """
+    adapter = get_adapter(source.kind)
+    if adapter is None:
+        return {}
+    parsed = adapter.parse_selection(source) if adapter.parse_selection is not None else {}
+    values = {**source.raw, "variables": list(source.variables), **parsed}
+    selection: dict[str, Any] = {}
+    for key in sorted(adapter.selection_keys):
+        value = values.get(key)
+        if value is None or value == [] or value == ():
+            continue
+        value = _whole_numbers_as_int(value)
+        if isinstance(value, list) and key in _UNORDERED_KEYS and all(isinstance(item, str) for item in value):
+            value = sorted(value)
+        selection[key] = value
+    return selection
+
+
+def _whole_numbers_as_int(value: Any) -> Any:
+    """Return `value` with whole floats (`1.0`) as ints and tuples as lists, recursively."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, (list, tuple)):
+        return [_whole_numbers_as_int(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _whole_numbers_as_int(item) for key, item in value.items()}
+    return value

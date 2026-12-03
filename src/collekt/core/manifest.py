@@ -8,17 +8,25 @@ not enforced.
 
 from __future__ import annotations
 
+import getpass
 import json
+import socket
+import warnings
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from collekt.core.availability import static_coverage
 from collekt.core.config import Config, SourceConfig
+from collekt.core.naming import selection_hash
 from collekt.core.reporting import Summary
-from collekt.sources.base import SourceResult, SourceStatus
+from collekt.sources.base import SourceResult, SourceStatus, source_selection
+from collekt.sources.batching.common import staged_output
+from collekt.version import __version__
 
 MANIFEST_SCHEMA_VERSION = "0.1"
+FILE_METADATA_SCHEMA_VERSION = "0.1"
 
 
 def inspect_path(path: Path, file_format: str) -> dict[str, Any]:
@@ -165,3 +173,78 @@ def write_manifest(
         summary=summary,
     )
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _user() -> str | None:
+    """Return the login name running collekt, or `None` when it cannot be determined."""
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError):
+        return None
+
+
+def build_file_metadata(*, request, config: Config, result: SourceResult) -> dict[str, Any]:
+    """Build the metadata recorded next to one output file.
+
+    It records which selection and request the file was built for, so a file
+    can be traced without the manifest. A downloaded file's record also says
+    when it was downloaded (`created`) and, with `output.file_metadata_identity`,
+    by whom and where (`user`, `host`). A reused file without a record (cached
+    before records existed, or while they were turned off) gets one marked
+    `reconstructed`: its selection and request are known, but not when or by
+    whom it was downloaded, so those fields are `None`.
+
+    Args:
+        request: The collection request.
+        config: Configuration the file was collected with.
+        result: The file's result; its `path` must be set.
+
+    Returns:
+        A JSON-serializable mapping.
+    """
+    source = config.sources.get(result.source)
+    selection = source_selection(source) if source is not None else {}
+    downloaded = result.status == SourceStatus.DOWNLOADED
+    identity = downloaded and config.output.file_metadata_identity
+    return {
+        "file_metadata_schema_version": FILE_METADATA_SCHEMA_VERSION,
+        "collekt_version": __version__,
+        "created": datetime.now(UTC).isoformat() if downloaded else None,
+        "reconstructed": not downloaded,
+        "user": _user() if identity else None,
+        "host": socket.gethostname() if identity else None,
+        "kind": source.kind if source is not None else None,
+        "selection": selection,
+        "selection_hash": selection_hash(selection),
+        "request": request.as_dict(),
+        "file": _result_to_manifest(result, result.path.parent),
+    }
+
+
+def write_file_metadata(*, request, config: Config, results: tuple[SourceResult, ...]) -> None:
+    """Write ``<file>.json`` next to every file this run downloaded or reused.
+
+    A reused file keeps the metadata of the run that downloaded it; one that has
+    none gets a reconstructed record (see `build_file_metadata`). Each file is
+    staged and published whole, so an interrupted write never leaves a truncated
+    record. The metadata is only a record: a file that cannot be written (disk
+    full, read-only directory, ...) is reported as a warning instead of failing
+    a run whose downloads succeeded.
+
+    Args:
+        request: The collection request.
+        config: Configuration the files were collected with.
+        results: All results of the run.
+    """
+    for result in results:
+        if result.status not in {SourceStatus.DOWNLOADED, SourceStatus.REUSED} or result.path is None:
+            continue
+        path = result.path.with_name(result.path.name + ".json")
+        if result.status == SourceStatus.REUSED and path.exists():
+            continue
+        metadata = build_file_metadata(request=request, config=config, result=result)
+        try:
+            with staged_output(path) as staged:
+                staged.write_text(json.dumps(metadata, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
+        except OSError as exc:
+            warnings.warn(f"could not write file metadata {path}: {exc}", stacklevel=2)

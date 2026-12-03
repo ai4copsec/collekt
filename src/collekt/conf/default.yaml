@@ -8,6 +8,11 @@ output:
   root: "data/collections"
   request_pattern: "{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}"
   manifest_name: "manifest.json"
+  # Write a <file>.json next to every output file (selection, request, provenance).
+  file_metadata: true
+  # Also record the login and host name that downloaded each file. Off by default
+  # because the <file>.json travels with directory and zip exports.
+  file_metadata_identity: false
 
 cache:
   reuse_existing: true

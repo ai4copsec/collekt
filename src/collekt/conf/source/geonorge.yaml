@@ -20,7 +20,7 @@
 defaults: &geonorge_defaults
   kind: geonorge
   path: "geonorge"
-  filename_pattern: "{source}_{bbox_hash}.parquet"
+  filename_pattern: "{source}_{bbox_hash}_{selection_hash}.parquet"
   coverage:
     longitude: [-10.0, 37.0]
     latitude: [56.0, 82.0]
