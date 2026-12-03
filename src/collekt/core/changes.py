@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +23,80 @@ KEPT = (SourceStatus.DOWNLOADED, SourceStatus.REUSED)
 _CHUNK = 1 << 20
 
 
+@dataclass(frozen=True)
+class Change:
+    """One output that was added, updated, or removed.
+
+    Attributes:
+        source: Name of the source that produced the output.
+        key: What the output is (see the module docstring).
+        path: The output path relative to the request directory, if known.
+    """
+
+    source: str
+    key: str
+    path: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the change as a JSON-serializable mapping."""
+        return {"source": self.source, "key": self.key, "path": self.path}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Change:
+        """Read a change written by `as_dict`."""
+        return cls(source=data["source"], key=data["key"], path=data.get("path"))
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What changed between a run and an earlier one.
+
+    Example:
+
+    ```python
+    result = Fetcher(request, config=config).download()
+    for change in result.changes.added:
+        print(change.source, change.path)
+    ```
+
+    Attributes:
+        added: Outputs the earlier run did not have.
+        updated: Outputs whose revision changed.
+        removed: Outputs that disappeared, for sources that completed this run.
+        unchanged: Number of outputs with the same revision, or `None` when not
+            counted (changes merged over several polls of a `Watch`).
+        previous_run: When the run compared against was made (its manifest's
+            `generated_at`), or `None` if there was none.
+    """
+
+    added: tuple[Change, ...] = ()
+    updated: tuple[Change, ...] = ()
+    removed: tuple[Change, ...] = ()
+    unchanged: int | None = 0
+    previous_run: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the changes as a JSON-serializable mapping, as in the manifest."""
+        return {
+            "previous_run": self.previous_run,
+            "added": [change.as_dict() for change in self.added],
+            "updated": [change.as_dict() for change in self.updated],
+            "removed": [change.as_dict() for change in self.removed],
+            "unchanged": self.unchanged,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Changes:
+        """Read changes written by `as_dict`."""
+        return cls(
+            added=tuple(Change.from_dict(item) for item in data.get("added", [])),
+            updated=tuple(Change.from_dict(item) for item in data.get("updated", [])),
+            removed=tuple(Change.from_dict(item) for item in data.get("removed", [])),
+            unchanged=data.get("unchanged"),
+            previous_run=data.get("previous_run"),
+        )
+
+
 def read_manifest(path: Path) -> dict[str, Any] | None:
     """Return the manifest at `path`, or `None` if it is missing or unreadable."""
     try:
@@ -30,6 +104,20 @@ def read_manifest(path: Path) -> dict[str, Any] | None:
     except (OSError, ValueError):
         return None
     return manifest if isinstance(manifest, dict) else None
+
+
+def recorded_revisions(manifest_path: Path, source: str) -> dict[str, str]:
+    """Return the revision the manifest at `manifest_path` recorded for each key of `source`.
+
+    An adapter whose provider versions its items (a catalogue `updated` time,
+    say) uses this to download an item again when the provider's revision no
+    longer matches the cached file's, instead of reusing the old file.
+    """
+    return {
+        entry["key"]: entry["revision"]
+        for entry in (read_manifest(manifest_path) or {}).get("files", [])
+        if entry.get("source") == source and entry.get("key") and entry.get("revision")
+    }
 
 
 def relative_path(path: Path | None, request_dir: Path) -> str | None:
@@ -88,9 +176,7 @@ def with_revisions(
     return tuple(revised)
 
 
-def diff_outputs(
-    previous: dict[str, Any] | None, current: list[dict[str, Any]], incomplete: set[str]
-) -> dict[str, Any]:
+def diff_outputs(previous: dict[str, Any] | None, current: list[dict[str, Any]], incomplete: set[str]) -> Changes:
     """Compare this run's kept outputs with the previous manifest of the request.
 
     Removals are reported only for sources that kept outputs this time without
@@ -100,7 +186,7 @@ def diff_outputs(
     Example:
         ```python
         changes = diff_outputs(previous_manifest, manifest["files"], incomplete=set())
-        new_keys = [item["key"] for item in changes["added"]]
+        new_keys = [change.key for change in changes.added]
         ```
 
     Args:
@@ -110,9 +196,7 @@ def diff_outputs(
         incomplete: Sources with a skipped or failed result in this run.
 
     Returns:
-        A mapping with `previous_run` (the previous manifest's `generated_at`),
-        `added`, `updated`, and `removed` lists of `{source, key, path}`, and an
-        `unchanged` count.
+        The `Changes`; `previous_run` is the previous manifest's `generated_at`.
     """
     before = {(entry.get("source"), _entry_key(entry)): entry for entry in (previous or {}).get("files", [])}
     after = {(entry["source"], entry["key"]): entry for entry in current}
@@ -131,13 +215,13 @@ def diff_outputs(
         for (source, key), old in before.items()
         if (source, key) not in after and source in complete
     ]
-    return {
-        "previous_run": (previous or {}).get("generated_at"),
-        "added": added,
-        "updated": updated,
-        "removed": removed,
-        "unchanged": unchanged,
-    }
+    return Changes(
+        added=tuple(added),
+        updated=tuple(updated),
+        removed=tuple(removed),
+        unchanged=unchanged,
+        previous_run=(previous or {}).get("generated_at"),
+    )
 
 
 def _entry_key(entry: dict[str, Any]) -> str | None:
@@ -145,5 +229,5 @@ def _entry_key(entry: dict[str, Any]) -> str | None:
     return entry.get("key") or entry.get("path")
 
 
-def _brief(entry: dict[str, Any]) -> dict[str, Any]:
-    return {"source": entry.get("source"), "key": _entry_key(entry), "path": entry.get("path")}
+def _brief(entry: dict[str, Any]) -> Change:
+    return Change(source=entry.get("source"), key=_entry_key(entry), path=entry.get("path"))

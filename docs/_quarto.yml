@@ -68,6 +68,8 @@ quartodoc:
         - Region
         - Fetcher
         - Result
+        - Changes
+        - Change
         - Watch
         - Assembler
         - run_doctor

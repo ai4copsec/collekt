@@ -22,6 +22,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from collekt.core.availability import Availability, AvailabilityMethod, AvailabilityStatus
 from collekt.core.batching import request_windows
+from collekt.core.changes import recorded_revisions
 from collekt.core.config import Config, SourceConfig
 from collekt.core.diagnostics import DoctorCheck, DoctorStatus
 from collekt.core.request import Request
@@ -118,6 +119,18 @@ def _identity(feature: dict[str, Any]) -> dict[str, str | None]:
     return {"item_id": feature.get("id"), "revision": (feature.get("properties") or {}).get("updated")}
 
 
+def _reusable(path: Path, feature: dict[str, Any], recorded: dict[str, str], config: Config) -> bool:
+    """Return whether the cached product at `path` can be reused.
+
+    A product the catalogue has reprocessed since it was downloaded (its
+    `updated` time differs from the revision the manifest recorded for it) is
+    downloaded again; a product without an `updated` time is always reused, so a change reported as `updated` always has the new file.
+    """
+    identity = _identity(feature)
+    revision, known = identity["revision"], recorded.get(identity["item_id"])
+    return should_reuse_cache(path.exists(), config) and (revision is None or known in (None, revision))
+
+
 def _format_for(name: str) -> str:
     suffix = Path(name).suffix.lstrip(".").lower()
     return suffix or "unknown"
@@ -154,6 +167,7 @@ def fetch_copernicus_dataspace(
     if not features:
         return [_result(source, SourceStatus.SKIPPED, dataset_id, message="no products for this query")]
 
+    recorded = recorded_revisions(request_dir / config.output.manifest_name, source.name)
     results: list[SourceResult] = []
     for feature in features:
         product = (feature.get("assets") or {}).get("Product")
@@ -161,7 +175,7 @@ def fetch_copernicus_dataspace(
             continue
         name = product.get("file:local_path") or f"{feature.get('id', 'product')}"
         path = out_dir / name
-        if should_reuse_cache(path.exists(), config):
+        if _reusable(path, feature, recorded, config):
             reused = _result(source, SourceStatus.REUSED, dataset_id, path=path, file_format=_format_for(name))
             results.append(replace(reused, **_identity(feature)))
             continue
@@ -297,6 +311,7 @@ def _run_batch(
         return token
 
     checkpoint_dir = out_dir / ".batch-searches"
+    recorded = recorded_revisions(request_dir / config.output.manifest_name, source.name)
     results = []
     seen = set()
     for batch in batches:
@@ -330,7 +345,7 @@ def _run_batch(
                 results.append(failed(item, f"product path is outside the output directory: {name}"))
                 continue
             product_result = replace(item, path=path, format=_format_for(name), **_identity(feature))
-            if should_reuse_cache(path.exists(), config):
+            if _reusable(path, feature, recorded, config):
                 results.append(replace(product_result, status=SourceStatus.REUSED, details=base.details))
                 continue
             try:

@@ -6,12 +6,12 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
+from collekt.core.changes import Changes
 from collekt.sources.base import SourceResult, SourceStatus
 
 
@@ -53,12 +53,12 @@ def summarize(results: Iterable[SourceResult]) -> Summary:
     )
 
 
-def describe_changes(changes: dict[str, Any]) -> str:
+def describe_changes(changes: Changes) -> str:
     """Return a one-line account of what a run changed since the previous run."""
-    since = changes.get("previous_run")
+    since = changes.previous_run
     counts = (
-        f"{len(changes['added'])} added, {len(changes['updated'])} updated, "
-        f"{len(changes['removed'])} removed, {changes['unchanged']} unchanged"
+        f"{len(changes.added)} added, {len(changes.updated)} updated, "
+        f"{len(changes.removed)} removed, {changes.unchanged} unchanged"
     )
     return f"Changes: {counts} since {since}" if since else f"Changes: {counts} (first run)"
 
@@ -96,7 +96,7 @@ class CliReporter:
         *,
         title: str = "collekt collection complete",
         manifest_written: bool = True,
-        changes: dict[str, Any] | None = None,
+        changes: Changes | None = None,
     ) -> None:
         """Render the final collection summary, with the changes since the previous run if given."""
         manifest_text = manifest_path.name if manifest_written else "not written"

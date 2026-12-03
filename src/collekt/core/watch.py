@@ -10,6 +10,7 @@ asked what is new since any earlier time.
 <output_dir>/watches/<handle>/
   watch.json      # the watched request and datasets
   history.json    # one entry per poll: time, resolved end, summary, changes
+  poll.lock       # held while a poll runs, so polls of one watch never overlap
   data/           # the collection directory (manifest.json + source files)
 ```
 """
@@ -19,14 +20,19 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import warnings
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from filelock import FileLock, Timeout
+
 from collekt.core.batching import validate_batch_days
+from collekt.core.changes import Change, Changes
 from collekt.core.datasets import DatasetConfig
 from collekt.core.fetcher import Fetcher
+from collekt.core.manifest import utc_timestamp
 from collekt.core.request import NOW, Region, Request, parse_datetime
 from collekt.core.result import Result
 from collekt.sources.base import ProgressCallback, null_progress
@@ -35,6 +41,7 @@ from collekt.sources.batching.common import staged_output
 WATCHES_DIR = "watches"
 SPEC_NAME = "watch.json"
 HISTORY_NAME = "history.json"
+LOCK_NAME = "poll.lock"
 DATA_DIR = "data"
 _HANDLE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
@@ -43,8 +50,10 @@ class Watch:
     """A persisted request that is polled for newly available data.
 
     Create a watch once, then poll it repeatedly. Its start is fixed when it is
-    created (`"now"` then means "from creation on"); an end of `"now"` is
-    resolved again at every poll, so the watched interval grows.
+    first created (`"now"` then means "from creation on"); an end of `"now"` is
+    resolved again at every poll, so the watched interval grows. Creating it
+    again for the same request returns it unchanged, so a script may call
+    `create` before every `poll`.
 
     Example:
         ```python
@@ -55,8 +64,8 @@ class Watch:
         watch = collekt.Watch.create(request, config, "collections", name="spill-north-sea")
 
         result = watch.poll()
-        for item in result.changes["added"]:
-            print(item["source"], item["path"])
+        for change in result.changes.added:
+            print(change.source, change.path)
 
         # Later, from another process:
         watch = collekt.Watch.open("spill-north-sea", "collections")
@@ -81,6 +90,10 @@ class Watch:
     ) -> Watch:
         """Create a watch, or return the existing one for the same request.
 
+        A relative start (`"now"`, or none for the current UTC day) is fixed
+        when the watch is first created. Creating the watch again later with
+        the same relative start returns the existing watch.
+
         Args:
             request: Region and time interval to watch. Use `end="now"` for an
                 interval that grows with every poll.
@@ -101,27 +114,34 @@ class Watch:
                 already exists for a different request.
         """
         validate_batch_days(batch_days)
-        spec = _normalized(
+        if _is_now(request.start):
+            requested_start = NOW
+        elif request.start is None:
+            requested_start = None
+        else:
+            requested_start = utc_timestamp(request.start_datetime)
+        identity = _normalized(
             {
                 "region": request.region.as_dict(),
-                "start": _iso(request.start_datetime),
-                "end": NOW if _is_now(request.end) else _iso(request.end_datetime),
+                "requested_start": requested_start,
+                "end": NOW if _is_now(request.end) else utc_timestamp(request.end_datetime),
                 "metadata": dict(request.metadata),
                 "datasets": config.as_dict()["datasets"],
                 "conf_dir": str(Path(conf_dir).expanduser().resolve()) if conf_dir is not None else None,
                 "batch_days": batch_days,
             }
         )
-        handle = name or hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:10]
+        handle = name or hashlib.sha1(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:10]
         if not _HANDLE.match(handle):
             raise ValueError(f"watch name must be letters, digits, '.', '_' or '-': {handle!r}")
         directory = Path(output_dir).expanduser() / WATCHES_DIR / handle
         existing = _read_json(directory / SPEC_NAME)
         if existing is not None:
-            if existing["spec"] != spec:
+            if _identity(existing["spec"]) != identity:
                 raise ValueError(f"watch {handle!r} already exists for a different request")
             return cls(directory, existing["spec"])
-        _write_json(directory / SPEC_NAME, {"handle": handle, "created_at": _iso(datetime.now(UTC)), "spec": spec})
+        spec = identity | {"start": utc_timestamp(request.resolved().start_datetime)}
+        _write_json(directory / SPEC_NAME, {"handle": handle, "created_at": utc_timestamp(), "spec": spec})
         return cls(directory, spec)
 
     @classmethod
@@ -139,11 +159,22 @@ class Watch:
 
     @classmethod
     def list(cls, output_dir: str | Path) -> list[Watch]:
-        """Return every watch under `output_dir`, sorted by handle."""
+        """Return every watch under `output_dir`, sorted by handle.
+
+        A watch whose `watch.json` cannot be read is skipped with a warning.
+        """
         root = Path(output_dir).expanduser() / WATCHES_DIR
         if not root.is_dir():
             return []
-        return [cls.open(path.name, output_dir) for path in sorted(root.iterdir()) if (path / SPEC_NAME).is_file()]
+        watches = []
+        for path in sorted(root.iterdir()):
+            if not (path / SPEC_NAME).is_file():
+                continue
+            try:
+                watches.append(cls.open(path.name, output_dir))
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                warnings.warn(f"skipping unreadable watch {path.name!r}: {exc}", stacklevel=2)
+        return watches
 
     @property
     def handle(self) -> str:
@@ -172,7 +203,9 @@ class Watch:
         """Collect the watched interval once and record what changed.
 
         Warnings never raise here: a skipped source is reported in the result
-        and the poll is still recorded.
+        and the poll is still recorded. Polls of one watch never overlap: the
+        watch is locked while a poll runs, and the lock is released when the
+        poll ends, even if its process dies.
 
         Args:
             use_cache: If true (default), reuse data collected by earlier polls.
@@ -182,7 +215,21 @@ class Watch:
 
         Returns:
             The collection result; `changes` compare with the previous poll.
+
+        Raises:
+            RuntimeError: If another poll of this watch is running.
         """
+        lock = FileLock(self._directory / LOCK_NAME, timeout=0)
+        try:
+            lock.acquire()
+        except Timeout as exc:
+            raise RuntimeError(f"another poll of watch {self.handle!r} is running") from exc
+        try:
+            return self._poll(use_cache=use_cache, progress=progress)
+        finally:
+            lock.release()
+
+    def _poll(self, *, use_cache: bool, progress: ProgressCallback) -> Result:
         config = DatasetConfig.from_dict({"datasets": self._spec["datasets"]}).resolve(conf_dir=self._spec["conf_dir"])
         pattern = f"{WATCHES_DIR}/{self.handle}/{DATA_DIR}"
         config = replace(config, output=replace(config.output, request_pattern=pattern))
@@ -196,15 +243,15 @@ class Watch:
             batch_days=self._spec["batch_days"],
         ).download(use_cache=use_cache)
         entry = {
-            "run_at": _iso(datetime.now(UTC)),
-            "end": _iso(request.end_datetime),
+            "run_at": utc_timestamp(),
+            "end": utc_timestamp(request.end_datetime),
             "summary": result.summary.as_dict(),
-            "changes": result.changes,
+            "changes": result.changes.as_dict(),
         }
         _write_json(self._directory / HISTORY_NAME, [*self.history, entry])
         return result
 
-    def changes(self, since: str | date | datetime | None = None) -> dict[str, list[dict[str, Any]]]:
+    def changes(self, since: str | date | datetime | None = None) -> Changes:
         """Return what changed over all polls after `since`, merged per output.
 
         An output added and later updated counts as added; added and later
@@ -214,25 +261,37 @@ class Watch:
             since: Only polls after this time count. `None` counts every poll.
 
         Returns:
-            A mapping of `added`, `updated`, and `removed` lists of
-            `{source, key, path}`.
+            The merged `Changes`. `previous_run` is the last poll not counted
+            (`None` if every poll counts), and `unchanged` is `None`, since it
+            is not tracked across polls.
         """
         after = parse_datetime(since) if since is not None else None
-        merged: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+        merged: dict[tuple[str, str], tuple[str, Change]] = {}
+        previous_run = None
         for entry in self.history:
             if after is not None and parse_datetime(entry["run_at"]) <= after:
+                previous_run = entry["run_at"]
                 continue
+            changes = Changes.from_dict(entry.get("changes") or {})
             for kind in ("added", "updated", "removed"):
-                for item in (entry.get("changes") or {}).get(kind, []):
-                    identity = (item["source"], item["key"])
+                for change in getattr(changes, kind):
+                    identity = (change.source, change.key)
                     state = _fold(merged[identity][0] if identity in merged else None, kind)
                     if state is None:
                         merged.pop(identity, None)
                     else:
-                        merged[identity] = (state, item)
-        return {
-            kind: [item for state, item in merged.values() if state == kind] for kind in ("added", "updated", "removed")
-        }
+                        merged[identity] = (state, change)
+
+        def of_kind(kind: str) -> tuple[Change, ...]:
+            return tuple(change for state, change in merged.values() if state == kind)
+
+        return Changes(
+            added=of_kind("added"),
+            updated=of_kind("updated"),
+            removed=of_kind("removed"),
+            unchanged=None,
+            previous_run=previous_run,
+        )
 
 
 def _fold(previous: str | None, kind: str) -> str | None:
@@ -248,8 +307,9 @@ def _is_now(value: object) -> bool:
     return isinstance(value, str) and value.strip().lower() == NOW
 
 
-def _iso(value: datetime) -> str:
-    return value.isoformat().replace("+00:00", "Z")
+def _identity(spec: dict[str, Any]) -> dict[str, Any]:
+    """Return what identifies a watch's request: its spec without the start fixed at creation."""
+    return {key: value for key, value in spec.items() if key != "start"}
 
 
 def _normalized(value: dict[str, Any]) -> dict[str, Any]:

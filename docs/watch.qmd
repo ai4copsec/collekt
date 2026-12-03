@@ -20,8 +20,8 @@ config = collekt.DatasetConfig(collekt.CopernicusDataSpace("copernicus_s1_grd"))
 watch = collekt.Watch.create(request, config, "data/collections", name="spill")
 
 result = watch.poll()          # run e.g. every 15 minutes
-for item in result.changes["added"]:
-    print(item["source"], item["path"])
+for change in result.changes.added:
+    print(change.source, change.path)
 
 # Later, possibly from another process:
 watch = collekt.Watch.open("spill", "data/collections")
@@ -30,16 +30,19 @@ watch.changes(since="2026-12-01T12:00:00Z")   # merged over the polls after that
 
 ## Interval
 
-- `start` is fixed when the watch is created. `start="now"` therefore watches
-  from creation on.
+- `start` is fixed when the watch is first created. `start="now"` therefore
+  watches from creation on, and so does the default (the start of the UTC day
+  of creation).
 - `end="now"` is resolved again at every poll, so the interval is
   `[start; time of the poll]` and only grows. Each history entry records the
   resolved `end`.
 - A fixed `end` watches a closed interval, e.g. a past day whose data is still
   being published.
 
-Creating a watch for the same request again returns the existing watch. Without
-`name`, the handle is derived from the region, interval, and datasets.
+Creating a watch for the same request again returns the existing watch, also
+on a later day with `start="now"` or no start, so a script may call `create`
+before every `poll`. Without `name`, the handle is derived from the region,
+requested interval, and datasets.
 
 ## What counts as new
 
@@ -55,6 +58,11 @@ updated.
 A watch never fails on a skipped source: the warning is reported and the poll is
 still recorded.
 
+Polls of one watch never overlap: a poll holds `poll.lock` while it runs, and a
+second poll started meanwhile (e.g. by cron while a long download is still
+going) fails at once with an error. The lock is released when the poll ends,
+also if its process is killed.
+
 ## Daily sources
 
 Catalogue sources (Copernicus Data Space) search again on every poll. Sources
@@ -63,11 +71,23 @@ file, including today's. Poll those with `use_cache=False` (`--no-cache`) to
 pick up late data. The watch's spec and history are kept, and re-collected files
 with identical content count as unchanged.
 
+`--no-cache` is costly: it deletes the watch's `data/` directory and collects
+the whole interval again, including every Data Space product when such a
+source shares the watch. With `end="now"` that interval keeps growing. Prefer a
+separate watch for daily sources, with a fixed or short interval.
+
+GFW and SkyTruth write one file for the whole interval, named after its start
+and end. With `end="now"` each poll on a new day queries the whole interval
+again and writes a file with a new name. It counts as the same output (`updated`
+if its events changed, else unchanged), but the previous day's file stays in
+`data/`.
+
 ## Layout
 
 ```
 <output_dir>/watches/<handle>/
   watch.json      # the watched request and datasets
   history.json    # one entry per poll: run_at, end, summary, changes
+  poll.lock       # held while a poll runs
   data/           # the collection directory (manifest.json + source files)
 ```

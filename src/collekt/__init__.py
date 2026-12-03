@@ -9,6 +9,7 @@ from dotenv import find_dotenv, load_dotenv
 from collekt import sources  # noqa: F401
 from collekt.assemble import Assembler
 from collekt.core.catalog import available_datasets, describe_datasets
+from collekt.core.changes import Change, Changes
 from collekt.core.datasets import (
     CMEMS,
     ERA5,
@@ -59,6 +60,8 @@ __all__ = [
     "Region",
     "Request",
     "Result",
+    "Changes",
+    "Change",
     "Watch",
     "SkyTruth",
     "available_datasets",

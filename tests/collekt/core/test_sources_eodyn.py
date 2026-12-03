@@ -189,6 +189,14 @@ def test_eodyn_changed_variables_never_reuse_the_previous_file(tmp_path, fake_od
         assert sorted(ds.data_vars) == ["ci", "totalewct"]
     with xr.open_dataset(first.files[0]) as ds:
         assert sorted(ds.data_vars) == ["totalewct", "totalnsct"]
+    # A path-keyed output for another selection is a different output: added, not updated.
+    assert [change.key for change in second.changes.added] == [
+        second.files[0].relative_to(second.output_dir).as_posix()
+    ]
+    assert [change.key for change in second.changes.removed] == [
+        first.files[0].relative_to(first.output_dir).as_posix()
+    ]
+    assert second.changes.updated == ()
     # The same selection, listed in another order, is still served from the cache.
     again = Fetcher(_request(), config=_config(tmp_path, variables=["ci", "totalewct"])).download()
     assert again.results[0].status == SourceStatus.REUSED

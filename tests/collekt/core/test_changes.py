@@ -3,7 +3,7 @@
 from pathlib import Path, PureWindowsPath
 
 from collekt.core import changes
-from collekt.core.changes import checksum, diff_outputs, output_key, relative_path, with_revisions
+from collekt.core.changes import Change, Changes, checksum, diff_outputs, output_key, relative_path, with_revisions
 from collekt.sources.base import SourceResult, SourceStatus
 
 
@@ -21,11 +21,11 @@ def test_diff_reports_added_updated_and_unchanged():
 
     result = diff_outputs(previous, current, incomplete=set())
 
-    assert result["previous_run"] == "2026-11-30T12:00:00Z"
-    assert [item["key"] for item in result["added"]] == ["C"]
-    assert [item["key"] for item in result["updated"]] == ["B"]
-    assert result["removed"] == []
-    assert result["unchanged"] == 1
+    assert result.previous_run == "2026-11-30T12:00:00Z"
+    assert [item.key for item in result.added] == ["C"]
+    assert [item.key for item in result.updated] == ["B"]
+    assert result.removed == ()
+    assert result.unchanged == 1
 
 
 def test_diff_reports_removed_outputs_of_a_complete_source():
@@ -33,7 +33,7 @@ def test_diff_reports_removed_outputs_of_a_complete_source():
 
     result = diff_outputs(previous, [_entry("B", "r1")], incomplete=set())
 
-    assert result["removed"] == [{"source": "s", "key": "A", "path": "dir/A"}]
+    assert result.removed == (Change(source="s", key="A", path="dir/A"),)
 
 
 def test_diff_does_not_report_removals_for_a_source_with_warnings():
@@ -41,7 +41,7 @@ def test_diff_does_not_report_removals_for_a_source_with_warnings():
 
     result = diff_outputs(previous, [_entry("B", "r1")], incomplete={"s"})
 
-    assert result["removed"] == []
+    assert result.removed == ()
 
 
 def test_diff_does_not_report_removals_for_a_source_without_outputs():
@@ -49,14 +49,14 @@ def test_diff_does_not_report_removals_for_a_source_without_outputs():
 
     result = diff_outputs(previous, [_entry("B", "r1")], incomplete=set())
 
-    assert result["removed"] == []
+    assert result.removed == ()
 
 
 def test_first_run_reports_everything_as_added():
     result = diff_outputs(None, [_entry("A", "r1")], incomplete=set())
 
-    assert result["previous_run"] is None
-    assert [item["key"] for item in result["added"]] == ["A"]
+    assert result.previous_run is None
+    assert [item.key for item in result.added] == ["A"]
 
 
 def test_manifest_without_keys_falls_back_to_paths():
@@ -64,7 +64,7 @@ def test_manifest_without_keys_falls_back_to_paths():
 
     result = diff_outputs(previous, [_entry("dir/A", "r1")], incomplete=set())
 
-    assert result["unchanged"] == 1
+    assert result.unchanged == 1
 
 
 def test_key_prefers_the_adapter_item_id(tmp_path):
@@ -118,3 +118,10 @@ def test_relative_paths_use_forward_slashes_on_every_platform():
     root = PureWindowsPath("C:/collections/request")
 
     assert relative_path(root / "dataspace" / "B.SAFE.zip", root) == "dataspace/B.SAFE.zip"
+
+
+def test_changes_round_trip_through_the_manifest_form():
+    changes = diff_outputs(_manifest(_entry("A", "r1")), [_entry("A", "r2"), _entry("B", "r1")], incomplete=set())
+
+    assert Changes.from_dict(changes.as_dict()) == changes
+    assert changes.as_dict()["added"] == [{"source": "s", "key": "B", "path": "dir/B"}]

@@ -130,6 +130,7 @@ def test_selection_hash_ignores_how_a_setting_is_written():
     assert hashed("gfw", max_events=0) == hashed("gfw")
     assert hashed("gfw", max_events="50") == hashed("gfw", max_events=50) != hashed("gfw")
 
+
 def test_now_is_the_current_utc_time_and_resolved_fixes_it():
     before = datetime.now(UTC)
     request = Request(region=Region.from_bbox((0, 1, 50, 51)), start="2026-11-30", end="NOW")

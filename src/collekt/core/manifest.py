@@ -147,7 +147,7 @@ def build_manifest(
         "generated_at": utc_timestamp(),
         "request": request.as_dict(),
         "summary": summary.as_dict(),
-        "changes": diff_outputs(previous, files, incomplete),
+        "changes": diff_outputs(previous, files, incomplete).as_dict(),
         "sources": {name: _source_to_manifest(source) for name, source in config.sources.items()},
         "files": files,
         "planned": [
@@ -238,9 +238,7 @@ def build_file_metadata(*, request, config: Config, request_dir: Path, result: S
     }
 
 
-def write_file_metadata(
-    *, request, config: Config, request_dir: Path, results: tuple[SourceResult, ...]
-) -> None:
+def write_file_metadata(*, request, config: Config, request_dir: Path, results: tuple[SourceResult, ...]) -> None:
     """Write ``<file>.json`` next to every file this run downloaded or reused.
 
     A reused file keeps the metadata of the run that downloaded it; one that has

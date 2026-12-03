@@ -17,7 +17,7 @@ import requests
 
 from collekt.core.availability import Availability, AvailabilityMethod, AvailabilityStatus
 from collekt.core.config import Config, SourceConfig
-from collekt.core.naming import format_pattern, pattern_values
+from collekt.core.naming import bbox_hash, format_pattern, pattern_values, selection_hash
 from collekt.core.request import Region, Request
 from collekt.sources.base import (
     ProgressCallback,
@@ -44,6 +44,15 @@ SKYTRUTH_STRING_COLUMNS = (
     "slick_timestamp",
     "slick_url",
 )
+
+
+def _item_id(request: Request, source: SourceConfig) -> str:
+    """Return what the output is, without the interval in its file name.
+
+    With an end of `"now"` the file is renamed every day, but it is the same
+    output covering a longer interval, so a re-run reports it as updated.
+    """
+    return f"{bbox_hash(request.region)}_{selection_hash(source_selection(source))}"
 
 
 def _output_path(request: Request, source: SourceConfig, request_dir: Path) -> Path:
@@ -164,6 +173,7 @@ def fetch_skytruth(
                 source=source.name,
                 status=SourceStatus.REUSED,
                 path=output_path,
+                item_id=_item_id(request, source),
                 dataset_id=dataset_id,
                 variables=source.variables,
                 format="parquet",
@@ -217,6 +227,7 @@ def fetch_skytruth(
             source=source.name,
             status=SourceStatus.DOWNLOADED,
             path=output_path,
+            item_id=_item_id(request, source),
             dataset_id=dataset_id,
             variables=source.variables,
             format="parquet",
@@ -262,6 +273,7 @@ def plan_skytruth(request: Request, source: SourceConfig, config: Config, reques
             source=source.name,
             status=SourceStatus.PLANNED,
             path=_output_path(request, source, request_dir),
+            item_id=_item_id(request, source),
             dataset_id=dataset_id,
             variables=source.variables,
             format="parquet",

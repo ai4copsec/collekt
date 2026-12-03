@@ -12,7 +12,7 @@ import shutil
 from dataclasses import replace
 
 from collekt.core.batching import validate_batch_days
-from collekt.core.changes import read_manifest, relative_path, with_revisions
+from collekt.core.changes import Changes, read_manifest, relative_path, with_revisions
 from collekt.core.config import Config, selection_error
 from collekt.core.manifest import with_inspection, write_file_metadata, write_manifest
 from collekt.core.naming import pattern_values, request_directory
@@ -131,7 +131,7 @@ def run_collection(
     summary = summarize(result_tuple)
     changes = None
     if not dry_run:
-        changes = write_manifest(
+        manifest = write_manifest(
             request=request,
             config=cfg,
             request_dir=request_dir,
@@ -139,7 +139,8 @@ def run_collection(
             results=result_tuple,
             summary=summary,
             previous=previous,
-        )["changes"]
+        )
+        changes = Changes.from_dict(manifest["changes"])
     if not dry_run and cfg.output.file_metadata:
         write_file_metadata(request=request, config=cfg, request_dir=request_dir, results=result_tuple)
     files = tuple(result.path for result in result_tuple if result.path is not None)

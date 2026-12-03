@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from collekt import CopernicusDataSpace, DatasetConfig, Region, Request, Watch
+from collekt import Change, Changes, CopernicusDataSpace, DatasetConfig, Region, Request, Watch
 from collekt.core import request as request_module
 from collekt.sources import copernicus_dataspace
 
@@ -91,9 +91,9 @@ def test_polls_report_only_new_products_while_now_moves_on(tmp_path, monkeypatch
     _set_clock(monkeypatch, datetime(2026, 12, 2, 1, 0, tzinfo=UTC))
     second = watch.poll()
 
-    assert [item["key"] for item in first.changes["added"]] == ["A"]
-    assert [item["key"] for item in second.changes["added"]] == ["B"]
-    assert second.changes["unchanged"] == 1
+    assert [item.key for item in first.changes.added] == ["A"]
+    assert [item.key for item in second.changes.added] == ["B"]
+    assert second.changes.unchanged == 1
     assert first.output_dir == second.output_dir == watch.directory / "data"
     assert catalogue["downloads"] == ["https://x/A", "https://x/B"]
     assert [entry["end"] for entry in watch.history] == ["2026-12-01T23:00:00Z", "2026-12-02T01:00:00Z"]
@@ -107,11 +107,11 @@ def test_changes_since_merge_the_later_polls(tmp_path, catalogue):
     catalogue["products"] = [_product("A", updated="2026-12-02T00:00:00Z"), _product("B")]
     watch.poll()
 
-    assert [item["key"] for item in watch.changes(since=first_run)["added"]] == ["B"]
-    assert [item["key"] for item in watch.changes(since=first_run)["updated"]] == ["A"]
+    assert [item.key for item in watch.changes(since=first_run).added] == ["B"]
+    assert [item.key for item in watch.changes(since=first_run).updated] == ["A"]
     merged = watch.changes()
-    assert sorted(item["key"] for item in merged["added"]) == ["A", "B"]
-    assert merged["updated"] == merged["removed"] == []
+    assert sorted(item.key for item in merged.added) == ["A", "B"]
+    assert merged.updated == merged.removed == ()
 
 
 def test_an_output_added_then_removed_drops_out(tmp_path):
@@ -124,8 +124,11 @@ def test_an_output_added_then_removed_drops_out(tmp_path):
     ]
     (watch.directory / "history.json").write_text(json.dumps(history))
 
-    assert watch.changes(since="2026-12-01T10:30:00Z")["updated"] == [item]
-    assert watch.changes() == {"added": [item], "updated": [], "removed": []}
+    change = Change.from_dict(item)
+    assert watch.changes(since="2026-12-01T10:30:00Z") == Changes(
+        updated=(change,), unchanged=None, previous_run="2026-12-01T10:00:00Z"
+    )
+    assert watch.changes() == Changes(added=(change,), unchanged=None)
 
 
 def test_poll_without_cache_keeps_the_watch_and_its_history(tmp_path, catalogue):
@@ -135,8 +138,8 @@ def test_poll_without_cache_keeps_the_watch_and_its_history(tmp_path, catalogue)
 
     again = watch.poll(use_cache=False)
 
-    assert again.changes["added"] == []
-    assert again.changes["unchanged"] == 1
+    assert again.changes.added == ()
+    assert again.changes.unchanged == 1
     assert (watch.directory / "watch.json").is_file()
     assert len(watch.history) == 2
 
@@ -144,3 +147,67 @@ def test_poll_without_cache_keeps_the_watch_and_its_history(tmp_path, catalogue)
 def test_opening_an_unknown_watch_is_an_error(tmp_path):
     with pytest.raises(ValueError, match="no watch"):
         Watch.open("missing", tmp_path)
+
+
+@pytest.mark.parametrize("start", ["now", None])
+@pytest.mark.parametrize("name", ["spill", None])
+def test_creating_a_watch_with_a_relative_start_again_later_returns_it(tmp_path, monkeypatch, start, name):
+    _set_clock(monkeypatch, datetime(2026, 12, 1, 9, 30, tzinfo=UTC))
+    first = Watch.create(Request(region=REGION, start=start, end="now"), CONFIG, tmp_path, name=name)
+    _set_clock(monkeypatch, datetime(2026, 12, 3, 7, 0, tzinfo=UTC))
+
+    again = Watch.create(Request(region=REGION, start=start, end="now"), CONFIG, tmp_path, name=name)
+
+    assert again.handle == first.handle
+    assert again.request.start == first.request.start
+    assert [watch.handle for watch in Watch.list(tmp_path)] == [first.handle]
+
+
+def test_a_fixed_start_is_part_of_the_watched_request(tmp_path):
+    _watch(tmp_path, name="spill")
+    later = Request(region=REGION, start="2026-11-29", end="now")
+
+    with pytest.raises(ValueError, match="different request"):
+        Watch.create(later, CONFIG, tmp_path, name="spill")
+
+
+def test_list_skips_an_unreadable_watch_with_a_warning(tmp_path):
+    good = _watch(tmp_path, name="good")
+    broken = tmp_path / "watches" / "broken"
+    broken.mkdir()
+    (broken / "watch.json").write_text("{not json")
+
+    with pytest.warns(UserWarning, match="broken"):
+        assert [watch.handle for watch in Watch.list(tmp_path)] == [good.handle]
+
+
+def test_a_poll_fails_while_another_poll_of_the_watch_runs(tmp_path, catalogue):
+    from filelock import FileLock
+
+    watch = _watch(tmp_path)
+    catalogue["products"] = [_product("A")]
+
+    with FileLock(watch.directory / "poll.lock"), pytest.raises(RuntimeError, match="another poll"):
+        watch.poll()
+
+    assert watch.history == []
+    watch.poll()
+    assert len(watch.history) == 1
+
+
+def test_poll_writes_file_metadata_matching_the_manifest(tmp_path, catalogue):
+    watch = _watch(tmp_path)
+    catalogue["products"] = [_product("A")]
+
+    result = watch.poll()
+
+    (entry,) = json.loads(result.manifest_path.read_text())["files"]
+    metadata = json.loads(Path(f"{result.files[0]}.json").read_text())
+    assert (
+        (metadata["file"]["key"], metadata["file"]["revision"])
+        == (entry["key"], entry["revision"])
+        == (
+            "A",
+            "2026-12-01T08:00:00Z",
+        )
+    )

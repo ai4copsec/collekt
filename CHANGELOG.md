@@ -16,23 +16,28 @@ under `[main]`; `just bump` copies them under the new version.
 - detection of new data when a request is re-run: the manifest gives every kept
   output a `key` and a `revision` and records a `changes` block (`added`,
   `updated`, `removed`, `unchanged`, `previous_run`) against the previous
-  manifest of the same request, also returned as `Result.changes` and shown in
-  the CLI summary. Adapters can supply a better identity and version through the
-  new `SourceResult.item_id` and `SourceResult.revision` fields: Copernicus Data
-  Space uses the product id and catalogue `updated` time, and
-  `ecmwf_open_data_latest` keys day files by day, so a newer run counts as
-  updated. The manifest also gains `generated_at` and is written atomically.
+  manifest of the same request, also returned as `Result.changes` (a `Changes`
+  of `Change` items) and shown in the CLI summary. Adapters can supply a better
+  identity and version through the new `SourceResult.item_id` and
+  `SourceResult.revision` fields: Copernicus Data Space uses the product id and
+  catalogue `updated` time, and downloads a product again when that time
+  changes; `ecmwf_open_data_latest` keys day files by day and selection, so a
+  newer run counts as updated; GFW and SkyTruth key their file by region and
+  selection, so a longer interval counts as the same output. The manifest also
+  gains `generated_at` and is written atomically, and each `<file>.json` records
+  the output's `key` and `revision`.
 - `Watch` and `collekt watch create|poll|show|list`: a persisted request with a
   handle, polled into one fixed collection directory under
   `watches/<handle>/`. Each poll records its changes, and `Watch.changes(since=...)`
-  merges them across polls.
+  merges them across polls. Polls of one watch are serialised by a lock file
+  (new dependency: `filelock`).
 - `Request` accepts `"now"` as `start` or `end`. A run resolves it once, so a
   watch with `end="now"` covers `[start; now]` at every poll and a watch with
   `start="now"` starts at its creation.
 
 ### Fixed
 
-- changing a dataset's selection (`variables` or any provider setting its
+- **Breaking:** changing a dataset's selection (`variables` or any provider setting its
   adapter reads, e.g. CMEMS `depth`, GFS `resolution`, ECMWF `resol`, GFW
   `max_events`, Geonorge `type_names`, `pad_deg`) no longer reuses a file cached
   for the previous selection (#27), nor do ECMWF Latest's shared pieces. Only
@@ -45,7 +50,9 @@ under `[main]`; `just bump` copies them under the new version.
   catalog pattern. **Output file names change**, so existing caches are
   downloaded again once; locate files through `Result.files` or the manifest
   rather than by name. `collekt doctor` warns about a custom `filename_pattern`
-  without `{selection_hash}`.
+  without `{selection_hash}`. Together with the new change detection, the
+  first run after upgrading downloads again and reports every output as
+  `added` (old keys are not reported as removed).
 - GFW's `{cap_suffix}` placeholder is deprecated and dropped from the bundled
   pattern, since `max_events` is now part of `{selection_hash}`. It still
   formats, so a custom pattern using it keeps working, but `collekt doctor`

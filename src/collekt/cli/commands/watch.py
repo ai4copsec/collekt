@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from collekt.cli.commands.region import add_region_arguments, build_region
+from collekt.core.changes import Changes
 from collekt.core.datasets import DatasetConfig
 from collekt.core.reporting import CliReporter
 from collekt.core.request import Request
@@ -71,7 +72,7 @@ def _poll(args: argparse.Namespace, console: Console) -> int:
     reporter.summary(
         result.summary, result.output_dir, result.manifest_path, title=f"watch {watch.handle}", changes=result.changes
     )
-    _render_changes(console, {kind: result.changes[kind] for kind in ("added", "updated", "removed")})
+    _render_changes(console, result.changes)
     return 0
 
 
@@ -88,25 +89,29 @@ def _list(args: argparse.Namespace, console: Console) -> int:
     for watch in Watch.list(args.output_dir):
         request = watch.request
         region = request.region
-        last = watch.history[-1] if watch.history else None
+        try:
+            history = watch.history
+        except ValueError:
+            history = None
+        last = history[-1] if history else None
         outputs = str(last["summary"]["downloaded"] + last["summary"]["reused"]) if last else ""
         table.add_row(
             watch.handle,
             f"{region.west}, {region.east}, {region.south}, {region.north}",
             str(request.start),
             str(request.end),
-            last["run_at"] if last else "never",
+            "unreadable history" if history is None else (last["run_at"] if last else "never"),
             outputs,
         )
     console.print(table)
     return 0
 
 
-def _render_changes(console: Console, changes: dict[str, list[dict]]) -> None:
+def _render_changes(console: Console, changes: Changes) -> None:
     table = Table(title="changes")
     for column in ("Change", "Source", "Key", "Path"):
         table.add_column(column)
     for kind in ("added", "updated", "removed"):
-        for item in changes[kind]:
-            table.add_row(kind, item["source"], item["key"], item.get("path") or "")
+        for change in getattr(changes, kind):
+            table.add_row(kind, change.source, change.key, change.path or "")
     console.print(table)

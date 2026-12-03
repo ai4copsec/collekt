@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
+from collekt.core.changes import Changes
 from collekt.core.reporting import Summary, describe_changes
 from collekt.sources.base import SourceResult
 
@@ -21,8 +21,8 @@ class Result:
     Example:
         ```python
         result = fetcher.download()
-        for item in result.changes["added"] + result.changes["updated"]:
-            print(item["source"], item["path"])
+        for change in result.changes.added + result.changes.updated:
+            print(change.source, change.path)
         ```
     """
 
@@ -31,7 +31,7 @@ class Result:
     files: tuple[Path, ...]
     results: tuple[SourceResult, ...]
     summary: Summary
-    changes: dict[str, Any] | None = None
+    changes: Changes | None = None
 
     def __str__(self) -> str:
         """Return a compact human-readable rendering."""

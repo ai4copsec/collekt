@@ -12,6 +12,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from collekt import Fetcher
+from collekt.core import manifest as manifest_module
 from collekt.core.config import get_config
 from collekt.core.naming import selection_hash
 from collekt.core.request import Region, Request
@@ -127,11 +128,11 @@ def test_rerun_with_cache_reports_nothing_new(tmp_path):
     first = Fetcher(_request(), config=_config(tmp_path)).download()
     second = Fetcher(_request(), config=_config(tmp_path)).download()
 
-    assert [item["source"] for item in first.changes["added"]] == ["s"]
-    assert first.changes["previous_run"] is None
-    assert second.changes["added"] == second.changes["updated"] == second.changes["removed"] == []
-    assert second.changes["unchanged"] == 1
-    assert second.changes["previous_run"] is not None
+    assert [item.source for item in first.changes.added] == ["s"]
+    assert first.changes.previous_run is None
+    assert second.changes.added == second.changes.updated == second.changes.removed == ()
+    assert second.changes.unchanged == 1
+    assert second.changes.previous_run is not None
 
 
 def test_rerun_without_cache_compares_with_the_deleted_manifest(tmp_path):
@@ -140,8 +141,8 @@ def test_rerun_without_cache_compares_with_the_deleted_manifest(tmp_path):
     same = Fetcher(_request(), config=_config(tmp_path)).download(use_cache=False)
 
     assert same.summary.downloaded == 1
-    assert same.changes["added"] == []
-    assert same.changes["unchanged"] == 1
+    assert same.changes.added == ()
+    assert same.changes.unchanged == 1
 
 
 def test_rerun_reports_changed_content_as_updated(tmp_path, monkeypatch):
@@ -150,7 +151,7 @@ def test_rerun_reports_changed_content_as_updated(tmp_path, monkeypatch):
 
     result = Fetcher(_request(), config=_config(tmp_path)).download(use_cache=False)
 
-    assert [item["key"] for item in result.changes["updated"]] == ["fake/s.dat"]
+    assert [item.key for item in result.changes.updated] == ["fake/s.dat"]
 
 
 def test_failed_source_is_not_reported_as_removed(tmp_path):
@@ -158,7 +159,7 @@ def test_failed_source_is_not_reported_as_removed(tmp_path):
 
     result = Fetcher(_request(), config=_config(tmp_path, fail=True)).download()
 
-    assert result.changes["removed"] == []
+    assert result.changes.removed == ()
 
 
 _write_text = Path.write_text
@@ -328,8 +329,14 @@ def test_reused_file_without_metadata_gets_a_reconstructed_record(tmp_path):
 
 
 def test_failed_file_metadata_write_warns_and_keeps_the_manifest(tmp_path, monkeypatch):
+    real_staged_output = manifest_module.staged_output
+
     @contextmanager
     def disk_full(path):
+        if path.name == "manifest.json":
+            with real_staged_output(path) as staged:
+                yield staged
+            return
         raise OSError("No space left on device")
         yield path
 
