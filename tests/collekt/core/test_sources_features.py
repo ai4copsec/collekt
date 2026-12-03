@@ -852,6 +852,27 @@ def test_dataspace_reprocessed_product_is_downloaded_again_and_reported_as_updat
     assert again.changes.updated == ()
 
 
+@pytest.mark.parametrize("batch_days", [None, 1])
+def test_dataspace_failed_re_download_leaves_no_outdated_product(tmp_path, monkeypatch, batch_days):
+    config = _cfg(tmp_path, dataspace=DATASPACE)
+    _stub_dataspace(monkeypatch, [_product("A")])
+    first = Fetcher(_request(), config=config, batch_days=batch_days).download()
+    reprocessed = [_product("A", updated="2026-12-01T08:00:00Z")]
+    _stub_dataspace(monkeypatch, reprocessed)
+
+    def broken(url, token, path):
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(copernicus_dataspace, "_download", broken)
+    failed = Fetcher(_request(), config=config, batch_days=batch_days).download()
+    assert failed.summary.downloaded == failed.summary.reused == 0
+    assert not first.files[0].exists()
+
+    _stub_dataspace(monkeypatch, reprocessed)
+    third = Fetcher(_request(), config=config, batch_days=batch_days).download()
+    assert [item.status for item in third.results] == [SourceStatus.DOWNLOADED]
+
+
 def test_dataspace_no_products_is_a_warning(tmp_path, monkeypatch):
     _stub_dataspace(monkeypatch, [])
     result = Fetcher(_request(), config=_cfg(tmp_path, dataspace=DATASPACE)).download()

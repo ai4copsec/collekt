@@ -136,9 +136,10 @@ provider may embed its creation time (e.g. a NetCDF `history` attribute), and is
 then reported as `updated` each time it is re-fetched.
 
 **Upgrading from 0.3:** the first run after upgrading reports every output as
-`added`. Output names gain `{selection_hash}`, so files are downloaded again
-once, and the old manifest's path keys do not match the new ones (Data Space
-product ids, for instance). Old keys are not reported as removed.
+`added` and the old ones as `removed`. Output names gain `{selection_hash}`, so
+files are downloaded again once, and the old manifest's entries (which have no
+`key`, so their path is used) do not match the new keys (Data Space product
+ids, for instance).
 
 ## Batch provenance
 

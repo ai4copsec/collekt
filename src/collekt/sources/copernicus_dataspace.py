@@ -119,16 +119,17 @@ def _identity(feature: dict[str, Any]) -> dict[str, str | None]:
     return {"item_id": feature.get("id"), "revision": (feature.get("properties") or {}).get("updated")}
 
 
-def _reusable(path: Path, feature: dict[str, Any], recorded: dict[str, str], config: Config) -> bool:
-    """Return whether the cached product at `path` can be reused.
+def _outdated(path: Path, feature: dict[str, Any], recorded: dict[str, str]) -> bool:
+    """Return whether the cached product at `path` was downloaded at another catalogue revision.
 
     A product the catalogue has reprocessed since it was downloaded (its
-    `updated` time differs from the revision the manifest recorded for it) is
-    downloaded again; a product without an `updated` time is always reused, so a change reported as `updated` always has the new file.
+    `updated` time differs from the revision the manifest recorded for it) must
+    be downloaded again, so a change reported as `updated` always has the new
+    file. A product without an `updated` time is never outdated.
     """
     identity = _identity(feature)
-    revision, known = identity["revision"], recorded.get(identity["item_id"])
-    return should_reuse_cache(path.exists(), config) and (revision is None or known in (None, revision))
+    known = recorded.get(identity["item_id"])
+    return path.exists() and identity["revision"] is not None and known not in (None, identity["revision"])
 
 
 def _format_for(name: str) -> str:
@@ -175,7 +176,10 @@ def fetch_copernicus_dataspace(
             continue
         name = product.get("file:local_path") or f"{feature.get('id', 'product')}"
         path = out_dir / name
-        if _reusable(path, feature, recorded, config):
+        if _outdated(path, feature, recorded):
+            # Removed first: a failed download must not leave the old product to be reused later.
+            path.unlink()
+        if should_reuse_cache(path.exists(), config):
             reused = _result(source, SourceStatus.REUSED, dataset_id, path=path, file_format=_format_for(name))
             results.append(replace(reused, **_identity(feature)))
             continue
@@ -345,7 +349,10 @@ def _run_batch(
                 results.append(failed(item, f"product path is outside the output directory: {name}"))
                 continue
             product_result = replace(item, path=path, format=_format_for(name), **_identity(feature))
-            if _reusable(path, feature, recorded, config):
+            if _outdated(path, feature, recorded):
+                # Removed first: a failed download must not leave the old product to be reused later.
+                path.unlink()
+            if should_reuse_cache(path.exists(), config):
                 results.append(replace(product_result, status=SourceStatus.REUSED, details=base.details))
                 continue
             try:

@@ -150,17 +150,30 @@ def test_opening_an_unknown_watch_is_an_error(tmp_path):
 
 
 @pytest.mark.parametrize("start", ["now", None])
+@pytest.mark.parametrize("end", ["now", None])
 @pytest.mark.parametrize("name", ["spill", None])
-def test_creating_a_watch_with_a_relative_start_again_later_returns_it(tmp_path, monkeypatch, start, name):
+@pytest.mark.parametrize("later", [datetime(2026, 12, 1, 9, 45, tzinfo=UTC), datetime(2026, 12, 3, 7, 0, tzinfo=UTC)])
+def test_creating_a_watch_with_relative_bounds_again_later_returns_it(tmp_path, monkeypatch, start, end, name, later):
+    # start and end unset are the CLI defaults.
     _set_clock(monkeypatch, datetime(2026, 12, 1, 9, 30, tzinfo=UTC))
-    first = Watch.create(Request(region=REGION, start=start, end="now"), CONFIG, tmp_path, name=name)
-    _set_clock(monkeypatch, datetime(2026, 12, 3, 7, 0, tzinfo=UTC))
+    first = Watch.create(Request(region=REGION, start=start, end=end), CONFIG, tmp_path, name=name)
+    _set_clock(monkeypatch, later)
 
-    again = Watch.create(Request(region=REGION, start=start, end="now"), CONFIG, tmp_path, name=name)
+    again = Watch.create(Request(region=REGION, start=start, end=end), CONFIG, tmp_path, name=name)
 
     assert again.handle == first.handle
-    assert again.request.start == first.request.start
+    assert (again.request.start, again.request.end) == (first.request.start, first.request.end)
     assert [watch.handle for watch in Watch.list(tmp_path)] == [first.handle]
+
+
+@pytest.mark.parametrize("start", ["now", None])
+def test_an_unset_end_is_the_end_of_the_creation_day(tmp_path, monkeypatch, start):
+    _set_clock(monkeypatch, datetime(2026, 12, 1, 9, 30, tzinfo=UTC))
+
+    request = Watch.create(Request(region=REGION, start=start), CONFIG, tmp_path).request
+
+    assert request.end_datetime == datetime(2026, 12, 1, 23, 59, 59, 999999, tzinfo=UTC)
+    assert request.start_datetime < request.end_datetime
 
 
 def test_a_fixed_start_is_part_of_the_watched_request(tmp_path):

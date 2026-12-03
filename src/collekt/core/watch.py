@@ -22,7 +22,7 @@ import json
 import re
 import warnings
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -91,8 +91,9 @@ class Watch:
         """Create a watch, or return the existing one for the same request.
 
         A relative start (`"now"`, or none for the current UTC day) is fixed
-        when the watch is first created. Creating the watch again later with
-        the same relative start returns the existing watch.
+        when the watch is first created, and so is an unset end (the end of the
+        start day). Creating the watch again later with the same relative
+        bounds returns the existing watch.
 
         Args:
             request: Region and time interval to watch. Use `end="now"` for an
@@ -114,17 +115,11 @@ class Watch:
                 already exists for a different request.
         """
         validate_batch_days(batch_days)
-        if _is_now(request.start):
-            requested_start = NOW
-        elif request.start is None:
-            requested_start = None
-        else:
-            requested_start = utc_timestamp(request.start_datetime)
         identity = _normalized(
             {
                 "region": request.region.as_dict(),
-                "requested_start": requested_start,
-                "end": NOW if _is_now(request.end) else utc_timestamp(request.end_datetime),
+                "requested_start": _requested(request.start, request.start_datetime),
+                "requested_end": _requested(request.end, request.end_datetime),
                 "metadata": dict(request.metadata),
                 "datasets": config.as_dict()["datasets"],
                 "conf_dir": str(Path(conf_dir).expanduser().resolve()) if conf_dir is not None else None,
@@ -140,7 +135,13 @@ class Watch:
             if _identity(existing["spec"]) != identity:
                 raise ValueError(f"watch {handle!r} already exists for a different request")
             return cls(directory, existing["spec"])
-        spec = identity | {"start": utc_timestamp(request.resolved().start_datetime)}
+        start = request.resolved().start_datetime
+        if request.end is None:
+            # Unset, the end is the end of the start day; for a start of "now" that is the creation day.
+            end = utc_timestamp(datetime.combine(start.date(), time.max, tzinfo=UTC))
+        else:
+            end = identity["requested_end"]
+        spec = identity | {"start": utc_timestamp(start), "end": end}
         _write_json(directory / SPEC_NAME, {"handle": handle, "created_at": utc_timestamp(), "spec": spec})
         return cls(directory, spec)
 
@@ -307,9 +308,16 @@ def _is_now(value: object) -> bool:
     return isinstance(value, str) and value.strip().lower() == NOW
 
 
+def _requested(value: object, resolved: datetime) -> str | None:
+    """Return a bound as requested: `"now"`, `None` when unset, else its UTC timestamp."""
+    if _is_now(value):
+        return NOW
+    return None if value is None else utc_timestamp(resolved)
+
+
 def _identity(spec: dict[str, Any]) -> dict[str, Any]:
-    """Return what identifies a watch's request: its spec without the start fixed at creation."""
-    return {key: value for key, value in spec.items() if key != "start"}
+    """Return what identifies a watch's request: its spec without the bounds fixed at creation."""
+    return {key: value for key, value in spec.items() if key not in {"start", "end"}}
 
 
 def _normalized(value: dict[str, Any]) -> dict[str, Any]:

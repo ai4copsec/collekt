@@ -52,12 +52,11 @@ under `[main]`; `just bump` copies them under the new version.
   rather than by name. `collekt doctor` warns about a custom `filename_pattern`
   without `{selection_hash}`. Together with the new change detection, the
   first run after upgrading downloads again and reports every output as
-  `added` (old keys are not reported as removed).
+  `added` and the old ones as `removed`.
 - GFW's `{cap_suffix}` placeholder is deprecated and dropped from the bundled
   pattern, since `max_events` is now part of `{selection_hash}`. It still
   formats, so a custom pattern using it keeps working, but `collekt doctor`
   warns until `{selection_hash}` is added.
-
 
 ## [0.3.1] - 2026-12-01
 
