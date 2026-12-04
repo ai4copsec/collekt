@@ -96,8 +96,9 @@ is also returned as `Result.changes`:
 - each kept output has a **`key`** (what it is) and a **`revision`** (which
   version). The key is the output path, unless the source has a better identity:
   Copernicus Data Space uses the catalogue product id, `ecmwf_open_data_latest`
-  the day and selection, and GFW and SkyTruth the region and selection (their
-  file names carry the interval, which grows in a [watch](watch.qmd)). Since the
+  and `gfs_wave_latest` the day and selection, and GFW and SkyTruth the region
+  and selection (their file names carry the interval, which grows in a
+  [watch](watch.qmd)). Since the
   key includes the selection (through `{selection_hash}` in the path, or
   explicitly), changing `variables` or another setting reports outputs as added
   and removed, not updated. The revision is a SHA-256 of the file (a directory

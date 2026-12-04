@@ -1,4 +1,7 @@
-"""Tests for the freshest-IFS-value adapter (`ecmwf_open_data_latest`). Hermetic: no network."""
+"""Tests for the freshest-IFS-value adapter (`ecmwf_open_data_latest`) and the shared `latest_runs` logic.
+
+Hermetic: no network.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,7 @@ import pytest
 from collekt import Fetcher
 from collekt.core.config import get_config
 from collekt.core.request import Region, Request
-from collekt.sources import ecmwf_open_data
+from collekt.sources import ecmwf_open_data, latest_runs
 from collekt.sources import ecmwf_open_data_latest as latest_adapter
 from collekt.sources.base import SourceStatus
 
@@ -56,8 +59,8 @@ def newest_run(monkeypatch):
             raise state["run"]
         return state["run"]
 
-    monkeypatch.setattr(latest_adapter, "_now", lambda: state["now"])
-    monkeypatch.setattr(latest_adapter, "_newest_published_run", probe)
+    monkeypatch.setattr(latest_runs, "_now", lambda: state["now"])
+    monkeypatch.setattr(latest_adapter.PROVIDER, "newest_published_run", probe)
     return state
 
 
@@ -99,14 +102,16 @@ def fake_provider(monkeypatch):
 
 
 def test_slot_times_snap_to_the_source_grid():
-    times = latest_adapter._slot_times(_last_72h(), timedelta(hours=3))
+    times = latest_runs._slot_times(_last_72h(), timedelta(hours=3))
     assert times[0] == _utc(2026, 11, 24, 12)
     assert times[-1] == _utc(2026, 11, 27, 9)
     assert len(times) == 24
 
 
 def test_times_are_read_from_their_own_run_then_from_the_newest_forecast(newest_run):
-    _, by_day = latest_adapter._resolve(_last_72h(), get_config(overrides={"sources": {"x": LATEST}}).sources["x"])
+    _, by_day = latest_runs._resolve(
+        latest_adapter.PROVIDER, _last_72h(), get_config(overrides={"sources": {"x": LATEST}}).sources["x"]
+    )
     slots = [slot for day in by_day.values() for slot in day]
     read_from = {slot.time: (slot.run, slot.step) for slot in slots}
     assert read_from[_utc(2026, 11, 24, 12)] == (_utc(2026, 11, 24, 12), 0)
@@ -126,7 +131,7 @@ def test_old_requests_do_not_probe_for_the_newest_run(newest_run, tmp_path):
 
 
 def test_lead_times_the_run_does_not_publish_are_unavailable():
-    slot = latest_adapter._resolve_slot(_utc(2026, 11, 27, 9), _utc(2026, 11, 21, 6), None)
+    slot = latest_runs._resolve_slot(latest_adapter.PROVIDER, _utc(2026, 11, 27, 9), _utc(2026, 11, 21, 6), None)
     assert slot.run is None  # +147 h: the 06 UTC run stops at 144 h
     assert "no lead time" in slot.reason
 
@@ -292,8 +297,8 @@ def test_pieces_are_keyed_on_the_variables_and_the_crop_margin(tmp_path):
                 "sources": {"ifs_latest": LATEST | fields},
             }
         )
-        slot = latest_adapter._Slot(_utc(2026, 11, 27, 0), run=_utc(2026, 11, 27, 0), step=0)
-        return latest_adapter._piece_path(_last_72h(), config.sources["ifs_latest"], config, slot)
+        slot = latest_runs._Slot(_utc(2026, 11, 27, 0), run=_utc(2026, 11, 27, 0), step=0)
+        return latest_runs._piece_path(_last_72h(), config.sources["ifs_latest"], config, slot)
 
     base = piece()
     assert base.parent == tmp_path / "ecmwf/ifs_latest/pieces"
@@ -325,3 +330,42 @@ def test_changing_variables_adds_and_removes_days_like_a_path_keyed_source(newes
     assert len(second.changes.added) == len(second.changes.removed) == 4
     assert {change.key for change in second.changes.removed} == {change.key for change in first.changes.added}
     assert {change.key[:10] for change in second.changes.added} == {change.key[:10] for change in first.changes.added}
+
+
+def test_bundled_catalog_offers_ecwam_waves_at_both_resolutions():
+    sources = get_config().sources
+    for key, resol in (("ecmwf_ecwam_latest_0p25", "0p25"), ("ecmwf_ecwam_latest_0p1", "0p1")):
+        assert sources[key].kind == "ecmwf_open_data_latest"
+        assert sources[key].raw["stream"] == "wave"
+        assert sources[key].raw["resol"] == resol
+    assert sources["ecmwf_ecwam_latest_0p1"].raw["coverage"]["start"] == "2026-10-21"
+
+
+def test_the_wave_stream_reaches_the_download_and_the_newest_run_check(monkeypatch, fake_provider, tmp_path):
+    # Wave files appear a few minutes after the wind files of the same run, so the
+    # newest run must be looked up in the wave stream itself.
+    probes, bodies = [], []
+    downloads = ecmwf_open_data._client_class()
+
+    class WaveClient(downloads):
+        def latest(self, **filters):
+            probes.append(filters)
+            return datetime(2026, 11, 27, 0)
+
+        def retrieve(self, body, target):
+            bodies.append(body)
+            super().retrieve(body, target)
+
+    monkeypatch.setattr(ecmwf_open_data, "_client_class", lambda: WaveClient)
+    monkeypatch.setattr(latest_runs, "_now", lambda: NOW)
+    wave = LATEST | {"stream": "wave", "variables": ["swh", "mwd"]}
+    config = get_config(
+        overrides={"source_catalogs": [], "output": {"root": str(tmp_path)}, "sources": {"ifs_latest": wave}}
+    )
+
+    results = Fetcher(Request(region=REGION, start=NOW - timedelta(hours=6), end=NOW), config=config).download()
+
+    assert [item.status for item in results.results] == [SourceStatus.DOWNLOADED]
+    assert probes == [{"type": "fc", "stream": "wave", "levtype": "sfc", "step": latest_adapter.PROBE_STEP}]
+    assert {body["stream"] for body in bodies} == {"wave"}
+    assert {tuple(body["param"]) for body in bodies} == {("swh", "mwd")}
