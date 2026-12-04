@@ -26,7 +26,13 @@ class SourceStatus(StrEnum):
 
 @dataclass(frozen=True)
 class SourceResult:
-    """Result from one source adapter."""
+    """Result from one source adapter.
+
+    `item_id` and `revision` let a re-run tell new from changed outputs (see
+    `collekt.core.changes`). Adapters set them only when the provider offers a
+    better identity than the output path (e.g. a catalogue product id) or a
+    better version than the file checksum (e.g. a catalogue `updated` time).
+    """
 
     source: str
     status: SourceStatus
@@ -38,6 +44,8 @@ class SourceResult:
     format: str = "netcdf"
     details: dict[str, Any] | None = None
     inspection: dict[str, Any] | None = None
+    item_id: str | None = None
+    revision: str | None = None
 
     @property
     def is_warning(self) -> bool:

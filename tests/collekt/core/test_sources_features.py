@@ -16,13 +16,13 @@ from pathlib import Path
 import pytest
 import requests
 
-from collekt import Fetcher
+from collekt import Change, Fetcher
 from collekt.core.config import get_config
 from collekt.core.naming import bbox_hash as bbox_hash_of
 from collekt.core.naming import selection_hash
 from collekt.core.request import Region, Request
 from collekt.sources import copernicus_dataspace, gfw, hozint, skytruth
-from collekt.sources.base import source_selection
+from collekt.sources.base import SourceStatus, source_selection
 
 
 def _cfg(tmp_path, **sources):
@@ -814,6 +814,65 @@ def test_dataspace_downloads_products(tmp_path, monkeypatch):
     assert result.results[0].format == "zip"
 
 
+def _product(product_id, updated="2026-11-30T10:00:00Z"):
+    return {
+        "id": product_id,
+        "properties": {"updated": updated},
+        "assets": {"Product": {"href": f"https://x/{product_id}", "file:local_path": f"{product_id}.SAFE.zip"}},
+    }
+
+
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_dataspace_rerun_reports_only_newly_ingested_products(tmp_path, monkeypatch, use_cache):
+    config = _cfg(tmp_path, dataspace=DATASPACE)
+    _stub_dataspace(monkeypatch, [_product("A")])
+    Fetcher(_request(), config=config).download()
+    _stub_dataspace(monkeypatch, [_product("A"), _product("B")])
+
+    result = Fetcher(_request(), config=config).download(use_cache=use_cache)
+
+    assert result.changes.added == (Change(source="dataspace", key="B", path="dataspace/B.SAFE.zip"),)
+    assert result.changes.updated == ()
+    assert result.changes.unchanged == 1
+
+
+@pytest.mark.parametrize("batch_days", [None, 1])
+def test_dataspace_reprocessed_product_is_downloaded_again_and_reported_as_updated(tmp_path, monkeypatch, batch_days):
+    config = _cfg(tmp_path, dataspace=DATASPACE)
+    _stub_dataspace(monkeypatch, [_product("A")])
+    Fetcher(_request(), config=config, batch_days=batch_days).download()
+    _stub_dataspace(monkeypatch, [_product("A", updated="2026-12-01T08:00:00Z")])
+
+    result = Fetcher(_request(), config=config, batch_days=batch_days).download()
+
+    assert [item.status for item in result.results] == [SourceStatus.DOWNLOADED]
+    assert [change.key for change in result.changes.updated] == ["A"]
+    again = Fetcher(_request(), config=config, batch_days=batch_days).download()
+    assert [item.status for item in again.results] == [SourceStatus.REUSED]
+    assert again.changes.updated == ()
+
+
+@pytest.mark.parametrize("batch_days", [None, 1])
+def test_dataspace_failed_re_download_leaves_no_outdated_product(tmp_path, monkeypatch, batch_days):
+    config = _cfg(tmp_path, dataspace=DATASPACE)
+    _stub_dataspace(monkeypatch, [_product("A")])
+    first = Fetcher(_request(), config=config, batch_days=batch_days).download()
+    reprocessed = [_product("A", updated="2026-12-01T08:00:00Z")]
+    _stub_dataspace(monkeypatch, reprocessed)
+
+    def broken(url, token, path):
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(copernicus_dataspace, "_download", broken)
+    failed = Fetcher(_request(), config=config, batch_days=batch_days).download()
+    assert failed.summary.downloaded == failed.summary.reused == 0
+    assert not first.files[0].exists()
+
+    _stub_dataspace(monkeypatch, reprocessed)
+    third = Fetcher(_request(), config=config, batch_days=batch_days).download()
+    assert [item.status for item in third.results] == [SourceStatus.DOWNLOADED]
+
+
 def test_dataspace_no_products_is_a_warning(tmp_path, monkeypatch):
     _stub_dataspace(monkeypatch, [])
     result = Fetcher(_request(), config=_cfg(tmp_path, dataspace=DATASPACE)).download()
@@ -951,3 +1010,42 @@ def test_dataspace_repeated_page_token_is_rejected(monkeypatch):
 
     with pytest.raises(ValueError, match="repeated"):
         copernicus_dataspace._search_pages("token", {"limit": 1}, cap=10)
+
+
+def _stub_events(monkeypatch, events):
+    """Stub the GFW and SkyTruth queries and writers; `events` is read at each run."""
+    monkeypatch.setattr(gfw, "_fetch_events", lambda source, region, start, end, on_page=None: list(events))
+    monkeypatch.setattr(gfw, "_write_parquet", lambda rows, path, source: path.write_text(json.dumps(rows)))
+    monkeypatch.setattr(skytruth, "_fetch_pages", lambda url, parameters: (list(events), url))
+    monkeypatch.setattr(skytruth, "_write_parquet", lambda rows, path, url: path.write_text(json.dumps(rows)))
+
+
+@pytest.mark.parametrize(
+    ("name", "source"),
+    [
+        ("gfw", GFW),
+        (
+            "skytruth_slicks",
+            SKYTRUTH | {"filename_pattern": "skytruth_{start:%Y%m%d}_{end:%Y%m%d}_{bbox_hash}.parquet"},
+        ),
+    ],
+)
+def test_event_file_renamed_by_a_later_end_is_updated_not_added(tmp_path, monkeypatch, name, source):
+    # A watch polls into one directory with an end of "now": the file name changes every day.
+    config = get_config(
+        overrides={
+            "source_catalogs": [],
+            "output": {"root": str(tmp_path), "request_pattern": "watch"},
+            "sources": {name: source},
+        }
+    )
+    events = [{"id": 1}]
+    _stub_events(monkeypatch, events)
+    first = Fetcher(_request(start="2024-01-30", end="2024-01-30"), config=config).download()
+    events.append({"id": 2})
+
+    second = Fetcher(_request(start="2024-01-30", end="2024-01-31"), config=config).download()
+
+    assert second.files[0] != first.files[0]
+    assert [change.key for change in second.changes.updated] == [first.changes.added[0].key]
+    assert second.changes.added == second.changes.removed == ()

@@ -64,6 +64,7 @@ dependencies = [
     "gcsfs>=2024.6.1",
     "zarr>=3.0.0",
     "python-oda>=0.2.3",  # 0.2.3 lifts the requires-python <3.14 cap
+    "filelock>=3.32.7",  # one poll at a time per watch
 ]
 
 [project.urls]

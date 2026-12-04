@@ -22,6 +22,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from collekt.core.availability import Availability, AvailabilityMethod, AvailabilityStatus
 from collekt.core.batching import request_windows
+from collekt.core.changes import recorded_revisions
 from collekt.core.config import Config, SourceConfig
 from collekt.core.diagnostics import DoctorCheck, DoctorStatus
 from collekt.core.request import Request
@@ -113,6 +114,24 @@ def _search_params(request: Request, source: SourceConfig, collection: str) -> d
     return params
 
 
+def _identity(feature: dict[str, Any]) -> dict[str, str | None]:
+    """Return the catalogue product id and its `updated` time, for change detection."""
+    return {"item_id": feature.get("id"), "revision": (feature.get("properties") or {}).get("updated")}
+
+
+def _outdated(path: Path, feature: dict[str, Any], recorded: dict[str, str]) -> bool:
+    """Return whether the cached product at `path` was downloaded at another catalogue revision.
+
+    A product the catalogue has reprocessed since it was downloaded (its
+    `updated` time differs from the revision the manifest recorded for it) must
+    be downloaded again, so a change reported as `updated` always has the new
+    file. A product without an `updated` time is never outdated.
+    """
+    identity = _identity(feature)
+    known = recorded.get(identity["item_id"])
+    return path.exists() and identity["revision"] is not None and known not in (None, identity["revision"])
+
+
 def _format_for(name: str) -> str:
     suffix = Path(name).suffix.lstrip(".").lower()
     return suffix or "unknown"
@@ -149,6 +168,7 @@ def fetch_copernicus_dataspace(
     if not features:
         return [_result(source, SourceStatus.SKIPPED, dataset_id, message="no products for this query")]
 
+    recorded = recorded_revisions(request_dir / config.output.manifest_name, source.name)
     results: list[SourceResult] = []
     for feature in features:
         product = (feature.get("assets") or {}).get("Product")
@@ -156,8 +176,12 @@ def fetch_copernicus_dataspace(
             continue
         name = product.get("file:local_path") or f"{feature.get('id', 'product')}"
         path = out_dir / name
+        if _outdated(path, feature, recorded):
+            # Removed first: a failed download must not leave the old product to be reused later.
+            path.unlink()
         if should_reuse_cache(path.exists(), config):
-            results.append(_result(source, SourceStatus.REUSED, dataset_id, path=path, file_format=_format_for(name)))
+            reused = _result(source, SourceStatus.REUSED, dataset_id, path=path, file_format=_format_for(name))
+            results.append(replace(reused, **_identity(feature)))
             continue
         progress(source.name, f"downloading {name}")
         try:
@@ -165,7 +189,8 @@ def fetch_copernicus_dataspace(
         except Exception as exc:  # noqa: BLE001 - network/response failures are warnings, not fatal errors
             results.append(_result(source, SourceStatus.SKIPPED, dataset_id, message=str(exc)))
             continue
-        results.append(_result(source, SourceStatus.DOWNLOADED, dataset_id, path=path, file_format=_format_for(name)))
+        downloaded = _result(source, SourceStatus.DOWNLOADED, dataset_id, path=path, file_format=_format_for(name))
+        results.append(replace(downloaded, **_identity(feature)))
 
     if not results:
         return [_result(source, SourceStatus.SKIPPED, dataset_id, message="no downloadable products for this query")]
@@ -290,6 +315,7 @@ def _run_batch(
         return token
 
     checkpoint_dir = out_dir / ".batch-searches"
+    recorded = recorded_revisions(request_dir / config.output.manifest_name, source.name)
     results = []
     seen = set()
     for batch in batches:
@@ -322,7 +348,10 @@ def _run_batch(
             if not path.resolve().is_relative_to(out_dir.resolve()):
                 results.append(failed(item, f"product path is outside the output directory: {name}"))
                 continue
-            product_result = replace(item, path=path, format=_format_for(name))
+            product_result = replace(item, path=path, format=_format_for(name), **_identity(feature))
+            if _outdated(path, feature, recorded):
+                # Removed first: a failed download must not leave the old product to be reused later.
+                path.unlink()
             if should_reuse_cache(path.exists(), config):
                 results.append(replace(product_result, status=SourceStatus.REUSED, details=base.details))
                 continue

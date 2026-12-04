@@ -8,23 +8,20 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
+from collekt.cli.commands.region import add_region_arguments, build_region
 from collekt.core.datasets import DatasetConfig
 from collekt.core.fetcher import Fetcher
 from collekt.core.reporting import CliReporter
-from collekt.core.request import Region, Request
+from collekt.core.request import Request
 from collekt.sources.base import SourceResult, SourceStatus
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:
     """Register the ``fetch`` subcommand."""
     parser = subparsers.add_parser("fetch", help="Fetch source-native data for a region and time window")
-    parser.add_argument("--bbox", nargs=4, type=float, metavar=("WEST", "EAST", "SOUTH", "NORTH"))
-    parser.add_argument("--at-lat", type=float, help="Centre latitude (with --at-lon and --radius)")
-    parser.add_argument("--at-lon", type=float, help="Centre longitude (with --at-lat and --radius)")
-    parser.add_argument("--radius", type=float, help="Radius in km around the centre point")
-    parser.add_argument("--region", type=Path, help="GeoJSON file describing the region")
+    add_region_arguments(parser)
     parser.add_argument("--start", help="Start date/datetime; defaults to current UTC day")
-    parser.add_argument("--end", help="End date/datetime; defaults to the start day")
+    parser.add_argument("--end", help="End date/datetime, or 'now'; defaults to the start day")
     parser.add_argument(
         "--dataset-config",
         type=Path,
@@ -49,7 +46,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 def execute(args: argparse.Namespace, console: Console) -> int:
     """Build the request, run the fetch workflow, and report the outcome."""
     reporter = CliReporter(console)
-    request = Request(region=_build_region(args), start=args.start, end=args.end)
+    request = Request(region=build_region(args), start=args.start, end=args.end)
     fetcher = Fetcher(
         request=request,
         config=DatasetConfig.from_yaml(args.dataset_config),
@@ -71,18 +68,8 @@ def execute(args: argparse.Namespace, console: Console) -> int:
         )
         return 0
     reporter.warnings(result.results)
-    reporter.summary(result.summary, result.output_dir, result.manifest_path)
+    reporter.summary(result.summary, result.output_dir, result.manifest_path, changes=result.changes)
     return 0
-
-
-def _build_region(args: argparse.Namespace) -> Region:
-    if args.bbox:
-        return Region.from_bbox(args.bbox)
-    if args.at_lat is not None and args.at_lon is not None and args.radius is not None:
-        return Region.from_point_radius(args.at_lat, args.at_lon, args.radius)
-    if args.region:
-        return Region.from_geojson(args.region)
-    raise ValueError("provide a region: --bbox W E S N, --at-lat/--at-lon/--radius, or --region <geojson>")
 
 
 def _render_plan(console: Console, results: tuple[SourceResult, ...]) -> None:

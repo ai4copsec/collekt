@@ -21,6 +21,8 @@ website:
         href: cli.qmd
       - text: "Batch downloads"
         href: batching.qmd
+      - text: "Watches"
+        href: watch.qmd
       - text: "Credentials"
         href: credentials.qmd
       - text: "Manifest"
@@ -66,6 +68,9 @@ quartodoc:
         - Region
         - Fetcher
         - Result
+        - Changes
+        - Change
+        - Watch
         - Assembler
         - run_doctor
         - DoctorCheck

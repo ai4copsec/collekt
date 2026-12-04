@@ -172,6 +172,9 @@ def test_fetch_reuses_pieces_and_refreshes_forecast_values_when_a_newer_run_is_p
     fresher = Fetcher(_last_72h(), config=_cfg(tmp_path)).download()
     assert [item.status for item in fresher.results] == [SourceStatus.REUSED] * 3 + [SourceStatus.DOWNLOADED]
     assert fake_provider[24:] == [("20261127", 6, 0), ("20261127", 6, 3)]
+    # The newer run renames today's file; it is the same day, so it is updated, not added and removed.
+    assert [item.key[:10] for item in fresher.changes.updated] == ["2026-11-27"]
+    assert fresher.changes.added == fresher.changes.removed == ()
 
     # The window moves on 3 hours: only the new 12 UTC value is downloaded (+12 h of the 06 UTC run).
     newest_run["now"] = NOW + timedelta(hours=3)
@@ -304,3 +307,21 @@ def test_bundled_catalog_offers_both_resolutions():
     assert sources["ecmwf_ifs_latest_0p25"].kind == sources["ecmwf_ifs_latest_0p1"].kind == "ecmwf_open_data_latest"
     assert sources["ecmwf_ifs_latest_0p1"].raw["resol"] == "0p1"
     assert sources["ecmwf_ifs_latest_0p1"].raw["coverage"]["start"] == "2026-10-21"
+
+
+def test_changing_variables_adds_and_removes_days_like_a_path_keyed_source(newest_run, fake_provider, tmp_path):
+    first = Fetcher(_last_72h(), config=_cfg(tmp_path)).download()
+    config = get_config(
+        overrides={
+            "source_catalogs": [],
+            "output": {"root": str(tmp_path)},
+            "sources": {"ifs_latest": LATEST | {"variables": ["10u"]}},
+        }
+    )
+
+    second = Fetcher(_last_72h(), config=config).download()
+
+    assert second.changes.updated == ()
+    assert len(second.changes.added) == len(second.changes.removed) == 4
+    assert {change.key for change in second.changes.removed} == {change.key for change in first.changes.added}
+    assert {change.key[:10] for change in second.changes.added} == {change.key[:10] for change in first.changes.added}

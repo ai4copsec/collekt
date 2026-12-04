@@ -6,8 +6,8 @@ wires its handler via ``set_defaults(handler=...)`` — and a handler
 command in ``COMMANDS`` and dispatches through ``args.handler``.
 """
 
-from collekt.cli.commands import config, doctor, fetch
+from collekt.cli.commands import config, doctor, fetch, watch
 
-COMMANDS = (fetch, doctor, config)
+COMMANDS = (fetch, watch, doctor, config)
 
-__all__ = ["COMMANDS", "config", "doctor", "fetch"]
+__all__ = ["COMMANDS", "config", "doctor", "fetch", "watch"]

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from collekt.core.availability import static_coverage
+from collekt.core.changes import KEPT, diff_outputs, output_key, relative_path
 from collekt.core.config import Config, SourceConfig
 from collekt.core.naming import selection_hash
 from collekt.core.reporting import Summary
@@ -91,17 +92,18 @@ def with_inspection(results: tuple[SourceResult, ...]) -> tuple[SourceResult, ..
     return tuple(inspected)
 
 
+def utc_timestamp(value: datetime | None = None) -> str:
+    """Return `value` (default: now) as an ISO 8601 UTC timestamp ending in `Z`."""
+    return (value or datetime.now(UTC)).astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
 def _result_to_manifest(result: SourceResult, request_dir: Path) -> dict[str, Any]:
-    path = None
-    if result.path is not None:
-        try:
-            path = str(result.path.relative_to(request_dir))
-        except ValueError:
-            path = str(result.path)
     return {
         "source": result.source,
         "dataset_id": result.dataset_id,
-        "path": path,
+        "path": relative_path(result.path, request_dir),
+        "key": output_key(result, request_dir),
+        "revision": result.revision,
         "status": result.status.value,
         "format": result.format,
         "variables": list(result.variables),
@@ -131,18 +133,23 @@ def build_manifest(
     request_dir: Path,
     results: tuple[SourceResult, ...],
     summary: Summary,
+    previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build the manifest mapping for a collection run."""
+    """Build the manifest mapping for a collection run.
+
+    `changes` compares the kept outputs with `previous`, the manifest an earlier
+    run of the same request wrote (see `collekt.core.changes.diff_outputs`).
+    """
+    files = [_result_to_manifest(result, request_dir) for result in results if result.status in KEPT]
+    incomplete = {result.source for result in results if result.is_warning}
     return {
         "manifest_schema_version": MANIFEST_SCHEMA_VERSION,
+        "generated_at": utc_timestamp(),
         "request": request.as_dict(),
         "summary": summary.as_dict(),
+        "changes": diff_outputs(previous, files, incomplete).as_dict(),
         "sources": {name: _source_to_manifest(source) for name, source in config.sources.items()},
-        "files": [
-            _result_to_manifest(result, request_dir)
-            for result in results
-            if result.status in {SourceStatus.DOWNLOADED, SourceStatus.REUSED}
-        ],
+        "files": files,
         "planned": [
             _result_to_manifest(result, request_dir) for result in results if result.status == SourceStatus.PLANNED
         ],
@@ -163,16 +170,24 @@ def write_manifest(
     manifest_path: Path,
     results: tuple[SourceResult, ...],
     summary: Summary,
-) -> None:
-    """Write the manifest for a collection run to ``manifest_path``."""
+    previous: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Write the manifest for a collection run to ``manifest_path`` and return it.
+
+    The manifest is staged and published whole, so the next run never compares
+    against a truncated one.
+    """
     manifest = build_manifest(
         request=request,
         config=config,
         request_dir=request_dir,
         results=results,
         summary=summary,
+        previous=previous,
     )
-    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    with staged_output(manifest_path) as staged:
+        staged.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return manifest
 
 
 def _user() -> str | None:
@@ -183,7 +198,7 @@ def _user() -> str | None:
         return None
 
 
-def build_file_metadata(*, request, config: Config, result: SourceResult) -> dict[str, Any]:
+def build_file_metadata(*, request, config: Config, request_dir: Path, result: SourceResult) -> dict[str, Any]:
     """Build the metadata recorded next to one output file.
 
     It records which selection and request the file was built for, so a file
@@ -197,6 +212,8 @@ def build_file_metadata(*, request, config: Config, result: SourceResult) -> dic
     Args:
         request: The collection request.
         config: Configuration the file was collected with.
+        request_dir: The request directory, so the entry's `key` matches the
+            manifest's.
         result: The file's result; its `path` must be set.
 
     Returns:
@@ -209,7 +226,7 @@ def build_file_metadata(*, request, config: Config, result: SourceResult) -> dic
     return {
         "file_metadata_schema_version": FILE_METADATA_SCHEMA_VERSION,
         "collekt_version": __version__,
-        "created": datetime.now(UTC).isoformat() if downloaded else None,
+        "created": utc_timestamp() if downloaded else None,
         "reconstructed": not downloaded,
         "user": _user() if identity else None,
         "host": socket.gethostname() if identity else None,
@@ -217,11 +234,11 @@ def build_file_metadata(*, request, config: Config, result: SourceResult) -> dic
         "selection": selection,
         "selection_hash": selection_hash(selection),
         "request": request.as_dict(),
-        "file": _result_to_manifest(result, result.path.parent),
+        "file": _result_to_manifest(result, result.path.parent) | {"key": output_key(result, request_dir)},
     }
 
 
-def write_file_metadata(*, request, config: Config, results: tuple[SourceResult, ...]) -> None:
+def write_file_metadata(*, request, config: Config, request_dir: Path, results: tuple[SourceResult, ...]) -> None:
     """Write ``<file>.json`` next to every file this run downloaded or reused.
 
     A reused file keeps the metadata of the run that downloaded it; one that has
@@ -234,6 +251,7 @@ def write_file_metadata(*, request, config: Config, results: tuple[SourceResult,
     Args:
         request: The collection request.
         config: Configuration the files were collected with.
+        request_dir: The request directory the manifest describes.
         results: All results of the run.
     """
     for result in results:
@@ -242,7 +260,7 @@ def write_file_metadata(*, request, config: Config, results: tuple[SourceResult,
         path = result.path.with_name(result.path.name + ".json")
         if result.status == SourceStatus.REUSED and path.exists():
             continue
-        metadata = build_file_metadata(request=request, config=config, result=result)
+        metadata = build_file_metadata(request=request, config=config, request_dir=request_dir, result=result)
         try:
             with staged_output(path) as staged:
                 staged.write_text(json.dumps(metadata, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")

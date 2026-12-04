@@ -46,6 +46,22 @@
         }
       }
     },
+    "generated_at": {
+      "type": "string",
+      "description": "UTC time the manifest was written; the next run's changes.previous_run."
+    },
+    "changes": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Kept outputs compared with the previous manifest of the same request.",
+      "properties": {
+        "previous_run": {"type": ["string", "null"]},
+        "added": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+        "updated": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+        "removed": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+        "unchanged": {"type": "integer", "minimum": 0}
+      }
+    },
     "summary": {
       "type": "object",
       "additionalProperties": true,
@@ -80,6 +96,16 @@
     "failures": {"type": "array", "items": {"$ref": "#/$defs/result"}}
   },
   "$defs": {
+    "change": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["source", "key"],
+      "properties": {
+        "source": {"type": ["string", "null"]},
+        "key": {"type": ["string", "null"]},
+        "path": {"type": ["string", "null"]}
+      }
+    },
     "result": {
       "type": "object",
       "additionalProperties": true,
@@ -88,6 +114,8 @@
         "source": {"type": "string"},
         "dataset_id": {"type": ["string", "null"]},
         "path": {"type": ["string", "null"]},
+        "key": {"type": ["string", "null"], "description": "Output identity: source item id, else relative path."},
+        "revision": {"type": ["string", "null"], "description": "Output version: source revision, else sha256."},
         "status": {
           "type": "string",
           "enum": ["planned", "downloaded", "reused", "skipped", "failed"]

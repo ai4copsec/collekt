@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
+from collekt.core.changes import Changes
 from collekt.sources.base import SourceResult, SourceStatus
 
 
@@ -52,6 +53,16 @@ def summarize(results: Iterable[SourceResult]) -> Summary:
     )
 
 
+def describe_changes(changes: Changes) -> str:
+    """Return a one-line account of what a run changed since the previous run."""
+    since = changes.previous_run
+    counts = (
+        f"{len(changes.added)} added, {len(changes.updated)} updated, "
+        f"{len(changes.removed)} removed, {changes.unchanged} unchanged"
+    )
+    return f"Changes: {counts} since {since}" if since else f"Changes: {counts} (first run)"
+
+
 class CliReporter:
     """Render progress, warnings, and a summary banner."""
 
@@ -85,8 +96,9 @@ class CliReporter:
         *,
         title: str = "collekt collection complete",
         manifest_written: bool = True,
+        changes: Changes | None = None,
     ) -> None:
-        """Render the final collection summary."""
+        """Render the final collection summary, with the changes since the previous run if given."""
         manifest_text = manifest_path.name if manifest_written else "not written"
         text = (
             f"Planned: {summary.planned}  Downloaded: {summary.downloaded}  Reused: {summary.reused}  "
@@ -94,4 +106,6 @@ class CliReporter:
             f"Output: {output_dir}\n"
             f"Manifest: {manifest_text}"
         )
+        if changes is not None:
+            text += f"\n{describe_changes(changes)}"
         self.console.print(Panel(text, title=title, border_style="green"))
