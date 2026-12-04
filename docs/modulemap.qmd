@@ -49,10 +49,13 @@ src/collekt/
       files.py             # run_file_batch: logical groups of per-file URLs (GFS/eOdyn)
     cmems.py               # copernicusmarine.subset               (open)
     ecmwf_open_data.py     # forecast wind, GRIB2 cropped to NetCDF (open)
-    ecmwf_open_data_latest.py # freshest IFS run per time step, cached pieces (open)
+    latest_runs.py         # freshest run per time step, cached pieces, day files
+                           #   (shared by the *_latest adapters)
+    ecmwf_open_data_latest.py # freshest IFS run per time step: wind, ECWAM waves (open)
     era5.py                # reanalysis wind, cdsapi                (credentials)
     era5_arco.py           # same ERA5, Google ARCO Zarr store, cropped (open)
     gfs.py                 # GFS analysis wind, NOMADS GRIB filter  (open)
+    gfs_wave_latest.py     # freshest GFS-Wave (WW3) run per time step, NOMADS filter (open)
     copernicus_dataspace.py# Sentinel/Landsat product files        (credentials)
     skytruth.py            # oil-slick features -> Parquet          (open)
     hozint.py              # threat-intel reports -> Parquet        (credentials)
@@ -74,8 +77,8 @@ src/collekt/
     default.yaml           # runtime defaults + source_catalogs
     source/                # curated dataset catalogs: cmems_global, cmems_eur,
                            #   cmems_med, cmems_ibi, cmems_nws, ecmwf, gfs,
-                           #   eodyn, skytruth, hozint, dataspace, gfw, geonorge,
-                           #   aisdk, marine_cadastre
+                           #   gfs_wave, eodyn, skytruth, hozint, dataspace, gfw,
+                           #   geonorge, aisdk, marine_cadastre
 
   resources/
     schema/manifest.schema.json   # draft manifest schema (reference; not enforced)

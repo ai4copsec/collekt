@@ -107,7 +107,8 @@ class ECMWFOpenDataLatest(DatasetSelection):
     (`forecast_step`) of every value. Downloads are cached per run and lead time
     under the output root, so a rolling window only fetches what is new. The
     bundled `ecmwf_ifs_latest_0p25` and `ecmwf_ifs_latest_0p1` entries serve the
-    0.25 and 0.1 degree grids.
+    0.25 and 0.1 degree wind grids, and `ecmwf_ecwam_latest_0p25` and
+    `ecmwf_ecwam_latest_0p1` the ECWAM wave model (`swh`, `mwd`, `pp1d`, ...).
 
     Example:
 
@@ -137,6 +138,34 @@ class GFS(DatasetSelection):
     """
 
     provider: ClassVar[str] = "gfs"
+
+
+@dataclass(frozen=True, init=False)
+class GFSWaveLatest(DatasetSelection):
+    """NOAA GFS-Wave (WAVEWATCH III) selection of the freshest wave value at every time step.
+
+    Works like `ECMWFOpenDataLatest`: each 3-hourly time of the request is read
+    from the newest GFS-Wave run that covers it, and each day file records the
+    run (`source_cycle`) and lead time (`forecast_step`) of every value. Fields
+    are downloaded from the NOMADS GRIB filter, cropped on the server, which keeps
+    about the last ten days. Variables use their decoded GRIB names: `swh`,
+    `perpw`, `dirpw` (total sea), `shww`, `mpww`, `wvdir` (wind sea), and the
+    three swell partitions as `shts_1` ... `shts_3`, `mpts_1` ..., `swdir_1` ....
+    There is no Stokes drift. The bundled `gfs_wave_latest_0p16` (15S to 52.5N)
+    and `gfs_wave_latest_0p25` (global) entries serve the two global grids.
+
+    Example:
+
+    ```python
+    now = datetime.now(UTC)
+    collekt.Fetcher(
+        collekt.Request(region=region, start=now - timedelta(hours=72), end=now),
+        config=collekt.DatasetConfig(collekt.GFSWaveLatest("gfs_wave_latest_0p16", variables=["swh", "dirpw"])),
+    ).download()
+    ```
+    """
+
+    provider: ClassVar[str] = "gfs_wave_latest"
 
 
 @dataclass(frozen=True, init=False)
@@ -399,6 +428,7 @@ DatasetLike = (
     | ERA5
     | ERA5ARCO
     | GFS
+    | GFSWaveLatest
     | GFW
     | Geonorge
     | eOdyn
@@ -418,6 +448,7 @@ _PROVIDERS: dict[str, type[DatasetLike]] = {
         ERA5,
         ERA5ARCO,
         GFS,
+        GFSWaveLatest,
         eOdyn,
         FileArchive,
         Local,

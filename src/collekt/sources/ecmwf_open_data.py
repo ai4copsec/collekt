@@ -180,18 +180,28 @@ def _rename_to_requested_params(dataset: Any, params: tuple[str, ...]) -> Any:
     return dataset.rename(rename) if rename else dataset
 
 
-def _crop_dataset(dataset: Any, region: Region, pad_deg: float, resolution: float) -> Any:
-    """Crop a global, 0-360 longitude dataset to the padded request region."""
-    south, north, west, east = _padded_bbox(region, pad_deg, resolution)
+def _lat_lon_names(dataset: Any) -> tuple[str, str]:
     lat_name = "latitude" if "latitude" in dataset.coords else "lat"
     lon_name = "longitude" if "longitude" in dataset.coords else "lon"
+    return lat_name, lon_name
+
+
+def _normalize_grid(dataset: Any) -> Any:
+    """Move longitudes to -180..180 and sort both axes ascending (south to north, west to east)."""
+    lat_name, lon_name = _lat_lon_names(dataset)
     # Rounding drops float noise in the grid (e.g. 181.6 - 180 == 1.5999999999999943),
     # which would otherwise push edge rows just outside the snapped bounds.
     normalized = dataset.assign_coords(
         {lat_name: dataset[lat_name].round(6), lon_name: (((dataset[lon_name] + 180) % 360) - 180).round(6)}
     )
-    sorted_dataset = normalized.sortby([lat_name, lon_name])
-    return sorted_dataset.sel({lat_name: slice(south, north), lon_name: slice(west, east)})
+    return normalized.sortby([lat_name, lon_name])
+
+
+def _crop_dataset(dataset: Any, region: Region, pad_deg: float, resolution: float) -> Any:
+    """Crop a global, 0-360 longitude dataset to the padded request region."""
+    south, north, west, east = _padded_bbox(region, pad_deg, resolution)
+    lat_name, lon_name = _lat_lon_names(dataset)
+    return _normalize_grid(dataset).sel({lat_name: slice(south, north), lon_name: slice(west, east)})
 
 
 def _crop_to_netcdf(

@@ -19,7 +19,10 @@ sources:
       south: 35.0
       north: 45.0
       start: "2026-11-20"
-      end: "now-1d"
+      # ODA publishes OSmose every 3 hours, so today is (partly) covered.
+      # Downstream tools that pick datasets from this catalog coverage need
+      # "now" here to find OSmose for a window within today.
+      end: "now"
     temporal_sampling: 3h
     available_variables:
       [ewct, nsct, speed, totalewct, totalnsct, totalspeed, ci, posterior_std, quality, blending]

@@ -34,6 +34,25 @@ under `[main]`; `just bump` copies them under the new version.
 - `Request` accepts `"now"` as `start` or `end`. A run resolves it once, so a
   watch with `end="now"` covers `[start; now]` at every poll and a watch with
   `start="now"` starts at its creation.
+- ECMWF ECWAM waves from Open Data: catalog entries `ecmwf_ecwam_latest_0p25`
+  (from 2026-05-12) and `ecmwf_ecwam_latest_0p1` (from 2026-10-21), read like
+  `ecmwf_ifs_latest_*` (freshest run per 3-hourly time step) from the `wave`
+  stream: `swh`, `mwd`, `pp1d`, `mwp`, `mp2`. No Stokes drift.
+- NOAA GFS-Wave (WAVEWATCH III) waves: new source kind `gfs_wave_latest`, new
+  `GFSWaveLatest` selection, and a `gfs_wave` catalog with
+  `gfs_wave_latest_0p16` (15S to 52.5N) and `gfs_wave_latest_0p25` (global). Each
+  3-hourly time step is read from the freshest run, one piece per run and lead
+  time, downloaded from the NOMADS GRIB filter cropped to the padded region
+  (last ~10 days). Variables: `swh`, `perpw`, `dirpw`, wind sea `shww`, `mpww`,
+  `wvdir`, and swell partitions 1-3 as separate variables (`shts_1` ...,
+  `mpts_1` ..., `swdir_1` ...). No Stokes drift. The freshest-run logic of
+  `ecmwf_open_data_latest` moved to `collekt.sources.latest_runs`, shared by both.
+
+### Changed
+
+- `eodyn_osmose_currents`: the catalog coverage now ends `now` instead of
+  `now-1d`, since ODA publishes OSmose every 3 hours. Downloads already followed
+  ODA's live coverage; this only affects tools that read the catalog coverage.
 
 ### Fixed
 
