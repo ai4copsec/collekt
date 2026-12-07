@@ -257,3 +257,31 @@ def test_bundled_catalog_offers_both_global_grids():
     for source in (sources["gfs_wave_latest_0p16"], sources["gfs_wave_latest_0p25"]):
         for name in source.raw["available_variables"]:
             wave_adapter._parse_variable(name)
+
+
+def test_a_region_outside_the_coverage_box_is_skipped_once_without_any_request(newest_run, nomads, tmp_path):
+    newest_run["run"] = AssertionError("must not look for the newest run")
+    box = {"west": -180.0, "east": 180.0, "south": -15.0, "north": 52.5, "start": "2026-11-20", "end": "now+5d"}
+    north_sea = Request(region=Region.from_bbox((2.0, 6.0, 55.0, 58.0)), start=NOW - timedelta(hours=72), end=NOW)
+    config = _cfg(tmp_path, coverage=box)
+
+    for result in (Fetcher(north_sea, config=config).plan(), Fetcher(north_sea, config=config).download()):
+        [skipped] = result.results
+        assert skipped.status == SourceStatus.SKIPPED
+        assert "is outside the available coverage" in skipped.message
+        assert skipped.details["availability"]["status"] == "unavailable"
+    assert nomads == []
+
+
+def test_unsupported_variables_are_skipped_once_with_one_message(newest_run, nomads, tmp_path):
+    # The bundled entries reject these when the config is resolved (`available_variables`);
+    # a custom source without that list must still fail clearly, not at every time step.
+    newest_run["run"] = AssertionError("must not look for the newest run")
+    config = _cfg(tmp_path, variables=["swh", "VHM0", "shts"])
+
+    for result in (Fetcher(_last_72h(), config=config).plan(), Fetcher(_last_72h(), config=config).download()):
+        [skipped] = result.results
+        assert skipped.status == SourceStatus.SKIPPED
+        assert skipped.message.startswith("'VHM0' is not a GFS-Wave variable")
+        assert "; 'shts' is not a GFS-Wave variable" in skipped.message
+    assert nomads == []

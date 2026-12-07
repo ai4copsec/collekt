@@ -51,6 +51,10 @@ class _OpenDataProvider:
     method = "retrieve"
     default_dataset_id = DEFAULT_DATASET_ID
 
+    def selection_error(self, source: SourceConfig) -> str | None:
+        # Params are passed to ECMWF as given; one it does not serve is reported missing from the day file.
+        return None
+
     def published_steps(self, run: datetime) -> list[int]:
         return _published_steps(run.hour)
 

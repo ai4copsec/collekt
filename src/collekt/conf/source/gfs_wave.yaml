@@ -12,7 +12,8 @@
 # (VSDX/VSDY) for drift.
 #
 # Variables are the names cfgrib decodes the fields to: total sea (swh, perpw,
-# dirpw), wind sea (shww, mpww, wvdir) and swell partitions 1-3 (shts_N, mpts_N,
+# dirpw: GRIB2's primary wave mean period and direction, which WAVEWATCH III
+# fills from the spectral peak), wind sea (shww, mpww, wvdir) and swell partitions 1-3 (shts_N, mpts_N,
 # swdir_N). Not part of the Copernicus Marine catalogue, so `available_variables`
 # is maintained by hand.
 

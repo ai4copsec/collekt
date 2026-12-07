@@ -43,6 +43,8 @@ from collekt.core.availability import (
     AvailabilityStatus,
     day_in_range,
     day_reason,
+    region_overlaps,
+    region_reason,
     static_coverage,
 )
 from collekt.core.config import Config, SourceConfig
@@ -84,6 +86,10 @@ class LatestRunsProvider(Protocol):
     provider: str
     method: str
     default_dataset_id: str
+
+    def selection_error(self, source: SourceConfig) -> str | None:
+        """Return why the provider cannot serve the source's ``variables``, or ``None``."""
+        ...
 
     def published_steps(self, run: datetime) -> list[int]:
         """Return the lead times (hours) published for ``run``."""
@@ -287,6 +293,34 @@ def _day_result(
     )
 
 
+def _source_skip(provider: LatestRunsProvider, request: Request, source: SourceConfig) -> SourceResult | None:
+    """Return one skipped result if the source cannot serve the request at all, else ``None``.
+
+    Checked before the newest-run check and any download, so that an unsupported
+    variable or a region outside the coverage box gives one clear message rather
+    than a failed download at every time step.
+    """
+    details: dict[str, Any] = {}
+    reason = provider.selection_error(source)
+    coverage = static_coverage(source)
+    if reason is None and coverage is not None and not region_overlaps(request.region, coverage):
+        reason = region_reason(request.region, coverage)
+        availability = Availability(
+            AvailabilityStatus.UNAVAILABLE, AvailabilityMethod.COVERAGE, reason=reason, coverage=coverage.as_dict()
+        )
+        details["availability"] = availability.as_dict()
+    if reason is None:
+        return None
+    return SourceResult(
+        source=source.name,
+        status=SourceStatus.SKIPPED,
+        dataset_id=_dataset_id(provider, source),
+        variables=source.variables,
+        message=reason,
+        details=details,
+    )
+
+
 def _skip_reason(source: SourceConfig, day: date, slots: list[_Slot]) -> str | None:
     """Return why a day has nothing to read, or ``None`` if some time step is available."""
     coverage = static_coverage(source)
@@ -315,8 +349,11 @@ def plan_latest(
         request_dir: Directory for this collection request.
 
     Returns:
-        One `SourceResult` per request day, listing each time step's run and lead time.
+        One `SourceResult` per request day, listing each time step's run and lead time,
+        or a single skipped result if the source cannot serve the request at all.
     """
+    if (skipped := _source_skip(provider, request, source)) is not None:
+        return [skipped]
     plan, by_day = _resolve(provider, request, source)
     coverage = static_coverage(source)
     results = []
@@ -409,8 +446,11 @@ def fetch_latest(
         progress: Optional progress callback.
 
     Returns:
-        One `SourceResult` per request day.
+        One `SourceResult` per request day, or a single skipped result if the
+        source cannot serve the request at all.
     """
+    if (skipped := _source_skip(provider, request, source)) is not None:
+        return [skipped]
     plan, by_day = _resolve(provider, request, source)
     connection = None
     connected = False

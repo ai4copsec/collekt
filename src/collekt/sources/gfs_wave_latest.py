@@ -49,8 +49,8 @@ _GRID_RESOLUTION = {"0p16": 1 / 6, "0p25": 0.25}
 # Requested (cfgrib-decoded) name -> NOMADS filter field.
 _FIELDS = {
     "swh": "HTSGW",  # significant wave height (wind sea and swell)
-    "perpw": "PERPW",  # peak period
-    "dirpw": "DIRPW",  # peak direction
+    "perpw": "PERPW",  # primary wave mean period (WW3: peak period)
+    "dirpw": "DIRPW",  # primary wave direction (WW3: peak direction)
     "shww": "WVHGT",  # wind sea height
     "mpww": "WVPER",  # wind sea mean period
     "wvdir": "WVDIR",  # wind sea direction
@@ -226,6 +226,16 @@ class _GFSWaveProvider:
     provider = "nomads-gfswave-filter"
     method = "grib-filter"
     default_dataset_id = DEFAULT_DATASET_ID
+
+    def selection_error(self, source: SourceConfig) -> str | None:
+        """Return why a requested variable is not a GFS-Wave field (all of them, in one message), or ``None``."""
+        errors = []
+        for name in source.variables:
+            try:
+                _parse_variable(name)
+            except UnknownVariableError as exc:
+                errors.append(str(exc))
+        return "; ".join(errors) or None
 
     def published_steps(self, run: datetime) -> list[int]:
         """Hourly to 120 h, then 3-hourly to 384 h, for every run."""
