@@ -86,6 +86,7 @@ quartodoc:
         - ERA5
         - ERA5ARCO
         - GFS
+        - GFSWaveLatest
         - eOdyn
         - FileArchive
         - Local

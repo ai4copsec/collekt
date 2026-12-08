@@ -1,0 +1,59 @@
+# NOAA GFS-Wave (WAVEWATCH III, coupled to GFS) — freshest wave value per
+# 3-hourly time step, via the NOMADS GRIB filter.
+#
+# Same mechanism as ecmwf_ifs_latest_*: a time is read from its own run once
+# published (lead 0 h or +3 h), and from the newest run's forecast before that.
+# {run} is the newest run a day file uses and {hours} the hours it spans.
+# Pieces (one per run and lead time) are cached under <output.root>/<path>/pieces/.
+#
+# Runs at 00/06/12/18 UTC, published on NOMADS about 3.5-5 h later; every run
+# is hourly to 120 h, then 3-hourly to 384 h. NOMADS keeps about the last ten
+# days (older dates return HTTP 403). No Stokes drift: use CMEMS waves
+# (VSDX/VSDY) for drift.
+#
+# Variables are the names cfgrib decodes the fields to: total sea (swh, perpw,
+# dirpw: GRIB2's primary wave mean period and direction, which WAVEWATCH III
+# fills from the spectral peak), wind sea (shww, mpww, wvdir) and swell partitions 1-3 (shts_N, mpts_N,
+# swdir_N). Not part of the Copernicus Marine catalogue, so `available_variables`
+# is maintained by hand.
+
+sources:
+  # 1/6 degree grid, 15S to 52.5N (covers the Mediterranean).
+  gfs_wave_latest_0p16:
+    kind: gfs_wave_latest
+    path: "gfs/wave_latest_0p16"
+    filename_pattern: "gfs_wave_latest_0p16_{date:%Y%m%d}_{hours}_{run}_{bbox_hash}_{selection_hash}.nc"
+    dataset_id: "gfs-wave"
+    temporal_sampling: 3h
+    coverage:
+      west: -180.0
+      east: 180.0
+      south: -15.0
+      north: 52.5
+      start: "now-9d"
+      end: "now+5d"
+    grid: global.0p16
+    pad_deg: 0.5
+    available_variables:
+      [swh, perpw, dirpw, shww, mpww, wvdir, shts_1, shts_2, shts_3, mpts_1, mpts_2, mpts_3, swdir_1, swdir_2, swdir_3]
+    url: "https://nomads.ncep.noaa.gov/"
+
+  # 0.25 degree global grid.
+  gfs_wave_latest_0p25:
+    kind: gfs_wave_latest
+    path: "gfs/wave_latest_0p25"
+    filename_pattern: "gfs_wave_latest_0p25_{date:%Y%m%d}_{hours}_{run}_{bbox_hash}_{selection_hash}.nc"
+    dataset_id: "gfs-wave"
+    temporal_sampling: 3h
+    coverage:
+      west: -180.0
+      east: 180.0
+      south: -90.0
+      north: 90.0
+      start: "now-9d"
+      end: "now+5d"
+    grid: global.0p25
+    pad_deg: 0.5
+    available_variables:
+      [swh, perpw, dirpw, shww, mpww, wvdir, shts_1, shts_2, shts_3, mpts_1, mpts_2, mpts_3, swdir_1, swdir_2, swdir_3]
+    url: "https://nomads.ncep.noaa.gov/"

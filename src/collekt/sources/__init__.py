@@ -19,6 +19,7 @@ from collekt.sources import (  # noqa: F401
     file_archive,
     geonorge,
     gfs,
+    gfs_wave_latest,
     gfw,
     hozint,
     local,

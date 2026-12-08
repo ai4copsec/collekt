@@ -287,6 +287,8 @@ def test_bundled_catalog_reads_osmose_currents_from_oda():
     assert source.raw["oda_dataset"] == ODA_DATASET
     assert source.temporal_sampling == "3h"
     assert {"totalewct", "totalnsct", "ci", "posterior_std"} <= set(source.available_variables)
+    # ODA publishes every 3 hours: catalog readers must see today as covered.
+    assert source.raw["coverage"]["end"] == "now"
 
 
 def _config_for_doctor():
