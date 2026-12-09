@@ -47,6 +47,11 @@ under `[main]`; `just bump` copies them under the new version.
   `wvdir`, and swell partitions 1-3 as separate variables (`shts_1` ...,
   `mpts_1` ..., `swdir_1` ...). No Stokes drift. The freshest-run logic of
   `ecmwf_open_data_latest` moved to `collekt.sources.latest_runs`, shared by both.
+- ERA5 waves: catalog entry `era5_waves` (CDS, `era5` kind, hourly from 1940 to
+  about five days ago) with significant wave height, peak and mean period, mean
+  direction and the Stokes drift (`u_component_stokes_drift`,
+  `v_component_stokes_drift`, written as `ust`/`vst`). Kept apart from
+  `era5_reanalysis` because the CDS serves waves on a 0.5 degree grid.
 
 ### Changed
 
