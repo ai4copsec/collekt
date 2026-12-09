@@ -27,6 +27,7 @@ from collekt.sources.ecmwf_open_data import (
     _grid_resolution,
     _padded_bbox,
     _probe_latest,
+    _published_params,
     _published_steps,
 )
 from collekt.sources.latest_runs import fetch_latest, plan_latest
@@ -77,7 +78,7 @@ class _OpenDataProvider:
             "type": str(source.raw.get("type", "fc")),
             "levtype": str(source.raw.get("levtype", "sfc")),
             "stream": str(source.raw.get("stream", "oper")),
-            "param": list(source.variables),
+            "param": _published_params(source.variables),
         }
         try:
             client.retrieve(body, target=str(raw_path))

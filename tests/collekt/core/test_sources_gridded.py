@@ -461,6 +461,73 @@ def test_ecmwf_crop_to_netcdf_reports_params_missing_from_the_file(tmp_path):
     assert missing == ["not_in_the_file"]
 
 
+def test_ecmwf_requests_the_gust_under_both_its_names():
+    # ECMWF Open Data publishes the gust as 10fg3 on the 3-hourly steps past 90 h.
+    # Both names are requested at every step, so a change of that range loses nothing.
+    from collekt.sources.ecmwf_open_data import _published_params
+
+    assert _published_params(("10u", "10fg")) == ["10u", "10fg", "10fg3"]
+
+
+def _write_gust_grib(path, gusts):
+    """Write a tiny synthetic GRIB2 file with one gust message per ``(shortName, start, end)``, values ``end``."""
+    eccodes = pytest.importorskip("eccodes")
+
+    with open(path, "wb") as handle:
+        for short_name, start, end in gusts:
+            gid = eccodes.codes_grib_new_from_samples("regular_ll_sfc_grib2")
+            eccodes.codes_set(gid, "Ni", 4)
+            eccodes.codes_set(gid, "Nj", 3)
+            eccodes.codes_set(gid, "latitudeOfFirstGridPointInDegrees", 46.0)
+            eccodes.codes_set(gid, "longitudeOfFirstGridPointInDegrees", -8.0)
+            eccodes.codes_set(gid, "latitudeOfLastGridPointInDegrees", 44.0)
+            eccodes.codes_set(gid, "longitudeOfLastGridPointInDegrees", -5.0)
+            eccodes.codes_set(gid, "iDirectionIncrementInDegrees", 1.0)
+            eccodes.codes_set(gid, "jDirectionIncrementInDegrees", 1.0)
+            eccodes.codes_set(gid, "dataDate", 20260101)
+            eccodes.codes_set(gid, "dataTime", 0)
+            eccodes.codes_set(gid, "productDefinitionTemplateNumber", 8)
+            eccodes.codes_set(gid, "stepType", "max")
+            eccodes.codes_set(gid, "shortName", short_name)
+            eccodes.codes_set_string(gid, "stepRange", f"{start}-{end}")
+            eccodes.codes_set_values(gid, [float(end)] * 12)
+            eccodes.codes_write(gid, handle)
+            eccodes.codes_release(gid)
+
+
+@pytest.mark.parametrize(
+    "gusts",
+    [
+        # As published in 2026: 10fg up to 90 h, 10fg3 after.
+        [("10fg", 86, 87), ("10fg", 89, 90), ("10fg3", 90, 93), ("10fg3", 93, 96)],
+        # Should ECMWF publish 10fg at every step.
+        [("10fg", 86, 87), ("10fg", 89, 90), ("10fg", 92, 93), ("10fg", 95, 96)],
+        # Should ECMWF publish both names at the same steps.
+        [("10fg", 86, 87), ("10fg", 89, 90), ("10fg3", 90, 93), ("10fg", 92, 93), ("10fg3", 93, 96), ("10fg", 95, 96)],
+    ],
+)
+def test_ecmwf_crop_to_netcdf_combines_the_gust_published_under_two_names(tmp_path, gusts):
+    xr = pytest.importorskip("xarray")
+    np = pytest.importorskip("numpy")
+    from collekt.sources.ecmwf_open_data import _crop_to_netcdf
+
+    raw_path = tmp_path / "raw.grib2"
+    _write_gust_grib(raw_path, gusts)
+    output_path = tmp_path / "output.nc"
+
+    missing = _crop_to_netcdf(
+        raw_path, output_path, Region.from_bbox((-7, -6, 44.5, 45.5)), pad_deg=0.0, resolution=1.0, params=("10fg",)
+    )
+
+    assert missing == []
+    with xr.open_dataset(output_path) as ds:
+        assert list(ds.data_vars) == ["10fg"]
+        assert ds["step"].values.astype("timedelta64[h]").astype(int).tolist() == [87, 90, 93, 96]
+        assert ds["10fg"].max(dim=("latitude", "longitude")).values.tolist() == [87.0, 90.0, 93.0, 96.0]
+        expected_times = np.datetime64("2026-01-01T00") + np.array([87, 90, 93, 96], dtype="timedelta64[h]")
+        assert (ds["valid_time"].values == expected_times).all()
+
+
 def test_ecmwf_plan_available_within_rolling_window(tmp_path, monkeypatch):
     monkeypatch.setattr("collekt.sources.ecmwf_open_data._latest_run", lambda source: today())
     request = Request(region=Region.from_bbox((-6, 20, 35, 45)))  # defaults to today

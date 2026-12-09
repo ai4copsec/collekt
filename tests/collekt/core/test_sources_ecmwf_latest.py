@@ -369,3 +369,24 @@ def test_the_wave_stream_reaches_the_download_and_the_newest_run_check(monkeypat
     assert probes == [{"type": "fc", "stream": "wave", "levtype": "sfc", "step": latest_adapter.PROBE_STEP}]
     assert {body["stream"] for body in bodies} == {"wave"}
     assert {tuple(body["param"]) for body in bodies} == {("swh", "mwd")}
+
+
+def test_every_piece_requests_the_gust_under_both_its_names(fake_provider, tmp_path):
+    # ECMWF Open Data publishes the gust as 10fg3 on the 3-hourly steps past 90 h;
+    # requested as 10fg there, the download silently came back without it.
+    bodies = []
+
+    class Client:
+        def retrieve(self, body, target):
+            bodies.append(body)
+            fake_provider.append((body["date"], body["time"], body["step"]))
+            Path(target).write_text("grib", encoding="utf-8")
+
+    source = get_config(overrides={"sources": {"x": LATEST | {"variables": ["10u", "10fg"]}}}).sources["x"]
+    request = Request(region=REGION, start=NOW, end=NOW)
+    for step in (90, 93):
+        latest_adapter.PROVIDER.retrieve_piece(
+            Client(), request, source, _utc(2026, 11, 27, 0), step, tmp_path / f"piece_{step}.nc"
+        )
+
+    assert [body["param"] for body in bodies] == [["10u", "10fg", "10fg3"]] * 2

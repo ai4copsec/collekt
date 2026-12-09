@@ -44,6 +44,13 @@ DEFAULT_DATASET_ID = "ecmwf-open-data-ifs"
 DEFAULT_PAD_DEG = 0.5
 DEFAULT_RESOLUTION = 0.25
 
+# Other names ECMWF Open Data publishes a param under at some lead times: on the
+# 3-hourly steps past 90 h (93-144 h in 2026), the gust is 10fg3 (maximum over
+# the last 3 hours) instead of 10fg. Every name is requested at every step, so a
+# change in which steps use which name loses nothing: the download client skips a
+# name a step does not have, logging it once.
+PARAM_ALIASES: dict[str, tuple[str, ...]] = {"10fg": ("10fg3",)}
+
 
 def _client_class():
     try:
@@ -71,6 +78,14 @@ def _published_steps(run_hour: int) -> list[int]:
     if run_hour in (0, 12):
         return [*range(0, 145, 3), *range(150, 361, 6)]
     return list(range(0, 145, 3))
+
+
+def _published_params(params: tuple[str, ...]) -> list[str]:
+    """Return the param names to request: each of `params` and its `PARAM_ALIASES`.
+
+    Cropping renames an alias back to the requested param.
+    """
+    return [name for param in params for name in (param, *PARAM_ALIASES.get(param, ()))]
 
 
 def _client(source: SourceConfig) -> Any:
@@ -169,15 +184,23 @@ def _rename_to_requested_params(dataset: Any, params: tuple[str, ...]) -> Any:
     window), and cfgrib derives the xarray variable name from that suffixed short
     name (e.g. ``fg10_3``). Rename each variable back to the mnemonic it was
     requested under so callers can look it up by that name.
+
+    A param published under two names across the file's lead times (``10fg`` up
+    to 90 h, ``10fg3`` after, see `PARAM_ALIASES`) decodes as two variables, each
+    NaN at the other's steps: they are combined into one.
     """
-    rename = {}
+    matches: dict[str, list[str]] = {}
     for name, variable in dataset.data_vars.items():
         short_name = variable.attrs.get("GRIB_shortName", name)
         for param in params:
             if short_name == param or re.fullmatch(re.escape(param) + r"\d+", short_name):
-                rename[name] = param
+                matches.setdefault(param, []).append(str(name))
                 break
-    return dataset.rename(rename) if rename else dataset
+    for first, *others in matches.values():
+        for other in others:
+            dataset = dataset.assign({first: dataset[first].combine_first(dataset[other])})
+        dataset = dataset.drop_vars(others)
+    return dataset.rename({names[0]: param for param, names in matches.items() if names[0] != param})
 
 
 def _lat_lon_names(dataset: Any) -> tuple[str, str]:
@@ -216,6 +239,9 @@ def _crop_to_netcdf(
     datasets = _open_raw_datasets(raw_path)
     try:
         combined = datasets[0] if len(datasets) == 1 else xr.merge(datasets, join="outer", compat="override")
+        if {"time", "step", "valid_time"} <= set(combined.coords):
+            # `override` keeps the first dataset's valid_time, NaT at the steps it lacks.
+            combined = combined.assign_coords(valid_time=combined["time"] + combined["step"])
         merged = _rename_to_requested_params(combined, params).load()
         cropped = _crop_dataset(merged, region, pad_deg, resolution)
     finally:
@@ -241,7 +267,7 @@ def _request_for_day(
         "step": steps,
         "type": str(raw.get("type", "fc")),
         "levtype": str(raw.get("levtype", "sfc")),
-        "param": list(source.variables),
+        "param": _published_params(source.variables),
     }
     stream = raw.get("stream")
     if stream is not None:

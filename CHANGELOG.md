@@ -76,6 +76,18 @@ under `[main]`; `just bump` copies them under the new version.
   pattern, since `max_events` is now part of `{selection_hash}`. It still
   formats, so a custom pattern using it keeps working, but `collekt doctor`
   warns until `{selection_hash}` is added.
+- ECMWF Open Data: the `10fg` gust is now downloaded past 90 h of lead time.
+  On the 3-hourly steps from 93 to 144 h, ECMWF publishes it as `10fg3`
+  (maximum over 3 hours) instead of `10fg` (maximum over the last hour, or
+  6 hours past 144 h), and the download client silently skipped the missing
+  name. Both `ecmwf_open_data` and `ecmwf_open_data_latest` now request both
+  names at every step, so a later change of the steps each name covers loses
+  nothing, and store it as `10fg`. The download client logs once per process
+  that one of the names has no entries. A day file spanning
+  both names (e.g. 72-96 h) combines them into one variable, and its
+  `valid_time` is no longer NaT at the steps the first decoded variable lacks.
+  Files and pieces cached before this fix have no gust past 90 h; re-download
+  them with `cache.overwrite: true`.
 
 ## [0.3.1] - 2026-12-01
 
