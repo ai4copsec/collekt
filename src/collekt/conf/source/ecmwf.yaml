@@ -41,8 +41,8 @@ sources:
 
   # Freshest IFS value at every 3-hourly time step, from all four daily runs:
   # a time is read from its own run once published (lead 0 h or +3 h), and
-  # from the newest run's forecast before that. A newer run replaces the
-  # forecast values it covers. {run} is the newest run a day file uses and
+  # from the newest run's forecast that reaches it before that. A newer run
+  # replaces the forecast values it covers. {run} is the newest run a day file uses and
   # {hours} the hours it spans (e.g. 00-21, or 00-06_12-21 around a gap).
   # Cropped pieces (one per run and lead time) are cached under
   # <output.root>/<path>/pieces/ for every request.
@@ -54,10 +54,12 @@ sources:
     temporal_sampling: 3h
     # Google Cloud mirror, from IFS cycle 50r1 (2026-05-12; use ERA5 before).
     # A run is published about 7 h after its start, and its forecast reaches
-    # 144 h (06/18 UTC) or 360 h (00/12 UTC).
+    # 144 h (06/18 UTC) or 360 h (00/12 UTC): times beyond the newest run's
+    # reach come from the newest 00/12 UTC run, 6-hourly past 144 h. That run is
+    # at most about 21 h old, hence an end of now+14d.
     coverage:
       start: "2026-05-12"
-      end: "now+5d"
+      end: "now+14d"
     model: ifs
     source: google
     resol: 0p25
@@ -77,7 +79,7 @@ sources:
     temporal_sampling: 3h
     coverage:
       start: "2026-10-21"
-      end: "now+5d"
+      end: "now+14d"
     model: ifs
     source: google
     resol: 0p1
@@ -101,7 +103,7 @@ sources:
     temporal_sampling: 3h
     coverage:
       start: "2026-05-12"   # same start as ecmwf_ifs_latest_0p25 (IFS cycle 50r1 run structure)
-      end: "now+5d"
+      end: "now+14d"
     model: ifs
     source: google
     resol: 0p25
@@ -121,7 +123,7 @@ sources:
     temporal_sampling: 3h
     coverage:
       start: "2026-10-21"
-      end: "now+5d"
+      end: "now+14d"
     model: ifs
     source: google
     resol: 0p1

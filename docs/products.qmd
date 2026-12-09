@@ -55,7 +55,9 @@ attribute and skip later days.
 
 `ecmwf_open_data_latest` and `gfs_wave_latest` share one mechanism: each 3-hourly
 time is read from the newest run that covers it (its own run once published,
-otherwise the newest run's forecast), and each day file records the run
+otherwise the newest run's forecast; beyond that run's last lead time, the
+newest earlier run that reaches it, e.g. the 00/12 UTC IFS runs past 144 h),
+and each day file records the run
 (`source_cycle`) and lead time (`forecast_step`) of every value. The wave
 entries (`ecmwf_ecwam_latest_*` for ECMWF's ECWAM, `gfs_wave_latest_*` for NOAA's
 WAVEWATCH III) need no credentials, but neither carries Stokes drift: use the
