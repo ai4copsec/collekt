@@ -130,10 +130,52 @@ def test_old_requests_do_not_probe_for_the_newest_run(newest_run, tmp_path):
     assert result.results[0].path.name == "ifs_20261101_00-21_2026110118.nc"
 
 
-def test_lead_times_the_run_does_not_publish_are_unavailable():
+def test_lead_times_no_run_publishes_are_unavailable():
     slot = latest_runs._resolve_slot(latest_adapter.PROVIDER, _utc(2026, 11, 27, 9), _utc(2026, 11, 21, 6), None)
-    assert slot.run is None  # +147 h: the 06 UTC run stops at 144 h
+    # +147 h: the 06 UTC run stops at 144 h, and past 144 h the 00/12 UTC runs are 6-hourly.
+    assert slot.run is None
     assert "no lead time" in slot.reason
+
+
+def test_times_beyond_the_newest_run_come_from_the_newest_run_that_reaches_them():
+    newest = _utc(2026, 11, 27, 6)  # stops at 144 h
+    six_days = latest_runs._resolve_slot(latest_adapter.PROVIDER, newest + timedelta(hours=144), newest, None)
+    assert (six_days.run, six_days.step) == (newest, 144)
+    # 150 h after 06 UTC is 156 h of the 00 UTC run, which reaches 360 h.
+    beyond = latest_runs._resolve_slot(latest_adapter.PROVIDER, newest + timedelta(hours=150), newest, None)
+    assert (beyond.run, beyond.step) == (_utc(2026, 11, 27, 0), 156)
+    # From an 18 UTC run, the newest 00/12 UTC run is the 12 UTC run, 6 h earlier.
+    evening = _utc(2026, 11, 27, 18)
+    ten_days = latest_runs._resolve_slot(latest_adapter.PROVIDER, evening + timedelta(days=10), evening, None)
+    assert (ten_days.run, ten_days.step) == (_utc(2026, 11, 27, 12), 246)
+
+
+def test_bundled_ifs_and_ecwam_catalogs_reach_past_ten_days_of_forecast():
+    sources = get_config().sources
+    for key in ("ecmwf_ifs_latest_0p25", "ecmwf_ifs_latest_0p1", "ecmwf_ecwam_latest_0p25", "ecmwf_ecwam_latest_0p1"):
+        assert sources[key].raw["coverage"]["end"] == "now+14d"
+
+
+def test_a_ten_day_forecast_plan_reads_its_last_day_from_the_newest_00_utc_run(newest_run, tmp_path):
+    newest_run["run"] = _utc(2026, 11, 27, 6)
+    config = get_config(
+        overrides={
+            "source_catalogs": [],
+            "output": {"root": str(tmp_path)},
+            "sources": {"ifs_latest": LATEST | {"coverage": {"start": "2026-05-12", "end": "now+14d"}}},
+        }
+    )
+    request = Request(region=REGION, start=NOW, end=NOW + timedelta(days=10))
+
+    result = Fetcher(request, config=config).plan()
+
+    assert all(item.status == SourceStatus.PLANNED for item in result.results)
+    # 2026-12-07 until 09:50: 00 and 06 UTC (6-hourly), from the 00 UTC run of 2026-11-27.
+    last_day = [slot for slot in result.results[-1].details["slots"] if "run" in slot]
+    assert [(slot["time"], slot["run"]) for slot in last_day] == [
+        ("2026-12-07T00:00:00Z", "2026-11-27T00:00:00Z"),
+        ("2026-12-07T06:00:00Z", "2026-11-27T00:00:00Z"),
+    ]
 
 
 def test_a_failed_probe_makes_only_recent_times_unavailable(newest_run, tmp_path):

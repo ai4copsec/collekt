@@ -3,9 +3,11 @@
 Each time on the source's grid (e.g. 3-hourly) is read from the newest run that
 covers it. Once its own 6-hourly run is published, a time is read from that run
 (lead 0 h, the analysis, or +3 h). Times after the newest published run are read
-from that run's forecast. When a newer run is published, the times read from an
-older forecast are read again from the newer run: values always come from the
-freshest run available when the request is made.
+from that run's forecast, or, beyond its last lead time, from the newest earlier
+run that reaches them (IFS: 00/12 UTC runs reach 360 h, 06/18 UTC only 144 h).
+When a newer run is published, the times read from an older forecast are read
+again from the newer run: values always come from the freshest run available
+when the request is made.
 
 Caching works in two layers:
 
@@ -181,15 +183,30 @@ def _newest_runs(
 
 
 def _resolve_slot(provider: LatestRunsProvider, time: datetime, latest: datetime, probe_error: str | None) -> _Slot:
-    """Read ``time`` from its own run once published, else from the newest run's forecast."""
+    """Read ``time`` from its own run once published, else from the newest forecast that reaches it.
+
+    Runs may publish different lead times (IFS: the 06 and 18 UTC runs stop at
+    144 h, the 00 and 12 UTC runs reach 360 h), so a time beyond the newest run's
+    last lead time is read from the newest earlier run that publishes it.
+    """
     own_run = _floor(time, RUN_INTERVAL)
     if probe_error is not None and own_run > latest:
         return _Slot(time, reason=probe_error)
-    run = min(own_run, latest)
-    step = int((time - run).total_seconds() // 3600)
-    if step not in provider.published_steps(run):
-        return _Slot(time, reason=f"no lead time of the {_iso(run)} run reaches it")
-    return _Slot(time, run=run, step=step)
+    newest = min(own_run, latest)
+    for run in _day_of_runs(newest):
+        step = int((time - run).total_seconds() // 3600)
+        if step in provider.published_steps(run):
+            return _Slot(time, run=run, step=step)
+    return _Slot(time, reason=f"no lead time of the {_iso(newest)} run or of the runs of the day before reaches it")
+
+
+def _day_of_runs(run: datetime) -> list[datetime]:
+    """Return ``run`` and the three runs before it (one of every run hour), newest first.
+
+    A run of the same hour a day older would need a lead time 24 h longer, and
+    lead times only thin out with range, so it cannot reach a time these miss.
+    """
+    return [run - index * RUN_INTERVAL for index in range(timedelta(days=1) // RUN_INTERVAL)]
 
 
 def _resolve(
