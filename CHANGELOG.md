@@ -50,6 +50,12 @@ under `[main]`; `just bump` copies them under the new version.
 
 ### Changed
 
+- `ecmwf_open_data_latest` and `gfs_wave_latest`: a time beyond the newest
+  run's last lead time is read from the newest earlier run that reaches it,
+  instead of having no value. With IFS, the 06/18 UTC runs stop at 144 h, so
+  forecast days 6 to 14 now come from the newest 00/12 UTC run (6-hourly past
+  144 h). `ecmwf_ifs_latest_*` and `ecmwf_ecwam_latest_*` now cover up to
+  `now+14d` instead of `now+5d`.
 - `eodyn_osmose_currents`: the catalog coverage now ends `now` instead of
   `now-1d`, since ODA publishes OSmose every 3 hours. Downloads already followed
   ODA's live coverage; this only affects tools that read the catalog coverage.
