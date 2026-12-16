@@ -383,6 +383,31 @@ def test_bundled_catalog_offers_ecwam_waves_at_both_resolutions():
     assert sources["ecmwf_ecwam_latest_0p1"].raw["coverage"]["start"] == "2026-10-21"
 
 
+def test_a_run_still_being_uploaded_is_not_the_newest_run(monkeypatch):
+    # Last lead time on the mirror, by run: the 12 UTC run of the 27th is only uploaded up to 144 h.
+    uploaded = {
+        datetime(2026, 11, 27, 12): 144,
+        datetime(2026, 11, 27, 6): 144,
+        datetime(2026, 11, 27, 0): 360,
+        datetime(2026, 11, 26, 18): 144,
+        datetime(2026, 11, 26, 12): 360,
+    }
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        def latest(self, *, step, time=None, **filters):
+            return max(run for run, last in uploaded.items() if last >= step and time in (None, run.hour))
+
+    monkeypatch.setattr(ecmwf_open_data, "_client_class", lambda: Client)
+    source = get_config().sources["ecmwf_ifs_latest_0p25"]
+
+    assert latest_adapter.PROVIDER.newest_published_run(source) == _utc(2026, 11, 27, 6)
+    uploaded[datetime(2026, 11, 27, 12)] = 360
+    assert latest_adapter.PROVIDER.newest_published_run(source) == _utc(2026, 11, 27, 12)
+
+
 def test_the_wave_stream_reaches_the_download_and_the_newest_run_check(monkeypatch, fake_provider, tmp_path):
     # Wave files appear a few minutes after the wind files of the same run, so the
     # newest run must be looked up in the wave stream itself.
@@ -408,7 +433,10 @@ def test_the_wave_stream_reaches_the_download_and_the_newest_run_check(monkeypat
     results = Fetcher(Request(region=REGION, start=NOW - timedelta(hours=6), end=NOW), config=config).download()
 
     assert [item.status for item in results.results] == [SourceStatus.DOWNLOADED]
-    assert probes == [{"type": "fc", "stream": "wave", "levtype": "sfc", "step": latest_adapter.PROBE_STEP}]
+    wave_files = {"type": "fc", "stream": "wave", "levtype": "sfc"}
+    assert probes == [
+        wave_files | {"time": hour, "step": step} for hour, step in ((0, 360), (6, 144), (12, 360), (18, 144))
+    ]
     assert {body["stream"] for body in bodies} == {"wave"}
     assert {tuple(body["param"]) for body in bodies} == {("swh", "mwd")}
 
