@@ -155,6 +155,32 @@ sources:
     url: "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels"
     doi: "10.24381/cds.adbb2d47"
 
+  # ERA5 ocean waves (ECWAM coupled to the ERA5 atmosphere), from the same CDS
+  # dataset as era5_reanalysis but a separate entry: the CDS serves wave fields
+  # on their native 0.5 degree grid and winds on 0.25 degree, and one request
+  # mixing both does not come back as a single NetCDF file. Includes the Stokes
+  # drift (ust, vst) used by drift models.
+  era5_waves:
+    kind: era5
+    path: "ecmwf/era5_waves"
+    dataset_id: "reanalysis-era5-single-levels"
+    temporal_sampling: 1h
+    coverage:
+      start: "1940-01-01"
+      end: "now-5d"
+    pad_deg: 0.5
+    data_format: netcdf
+    download_format: unarchived
+    available_variables:
+      - significant_height_of_combined_wind_waves_and_swell
+      - peak_wave_period
+      - mean_wave_period
+      - mean_wave_direction
+      - u_component_stokes_drift
+      - v_component_stokes_drift
+    url: "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels"
+    doi: "10.24381/cds.adbb2d47"
+
   era5_arco_reanalysis:
     kind: era5_arco
     path: "ecmwf/era5_arco"
