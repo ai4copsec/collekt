@@ -32,8 +32,7 @@ from collekt.sources.ecmwf_open_data import (
 )
 from collekt.sources.latest_runs import fetch_latest, plan_latest
 
-# Every run publishes this lead time, and all its lead times appear together.
-PROBE_STEP = 144
+RUN_HOURS = (0, 6, 12, 18)
 
 
 def _resolution(source: SourceConfig) -> float:
@@ -60,8 +59,13 @@ class _OpenDataProvider:
         return _published_steps(run.hour)
 
     def newest_published_run(self, source: SourceConfig) -> datetime:
-        """Return the newest run of the source's stream published on ECMWF Open Data (``HEAD`` probes)."""
-        return _probe_latest(source, step=PROBE_STEP).replace(tzinfo=UTC)
+        """Return the newest run of the source's stream whose last lead time is on ECMWF Open Data.
+
+        A run's lead times are uploaded in order over a few minutes, and the last
+        one depends on the run hour, so each run hour is probed separately (``HEAD``).
+        """
+        newest_by_hour = (_probe_latest(source, time=hour, step=max(_published_steps(hour))) for hour in RUN_HOURS)
+        return max(newest_by_hour).replace(tzinfo=UTC)
 
     def connect(self, source: SourceConfig) -> Any:
         return _client(source)
