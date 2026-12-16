@@ -5,6 +5,8 @@ under `[main]`; `just bump` copies them under the new version.
 
 ## [main]
 
+## [0.3.2] - 2026-12-16
+
 ### Added
 
 - every output file gets a `<file>.json` companion recording its selection,
